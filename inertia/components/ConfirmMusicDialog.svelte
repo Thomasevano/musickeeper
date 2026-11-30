@@ -30,6 +30,7 @@
   let editableArtists = $state<string[]>([''])
   let artistFields = $state<HTMLFieldSetElement>()
   let editableAlbumName = $state('')
+  let albumEdited = $state(false)
   let selectedType = $state<SearchType>(SearchType.track)
   let appliedDraftBaseline = $state<MusicItem | null>(null)
   let musicBrainzId = $state<string | undefined>()
@@ -83,6 +84,7 @@
       editableTitle = initial?.title ?? ''
       editableArtists = initial?.artists.length ? [...initial.artists] : ['']
       editableAlbumName = initial?.albumName ?? ''
+      albumEdited = false
       selectedType = initial?.itemType ?? SearchType.track
     })
     if (!isOpen) return
@@ -113,7 +115,7 @@
     releaseDate: selectedCandidate.releaseDate || draft.releaseDate,
     length: selectedCandidate.length ?? draft.length,
     coverArt: useCandidateCover ? selectedCandidate.coverArt : draft.coverArt || selectedCandidate.coverArt,
-    albumName: musicItem?.albumName || selectedCandidate.albumName || draft.albumName,
+    albumName: albumEdited ? draft.albumName : musicItem?.albumName || selectedCandidate.albumName || draft.albumName,
   }) : null)
   const corrections = $derived(draft && proposed ? [
     ['Title', draft.title, proposed.title],
@@ -299,7 +301,7 @@
         </fieldset>
         {#if selectedType !== SearchType.album}
           <div class="space-y-1"><label for="edit-album" class="text-sm font-medium">Album</label>
-            <Input id="edit-album" bind:value={editableAlbumName} placeholder="Album name (optional)" /></div>
+            <Input id="edit-album" bind:value={editableAlbumName} oninput={() => { albumEdited = true }} placeholder="Album name (optional)" /></div>
         {/if}
         {#if duplicate}
           <p class="flex items-center gap-4 text-sm">
@@ -401,7 +403,7 @@
                   </div>
                 </fieldset>
               {/if}
-              <p class="text-xs text-muted-foreground">Keeps your source link and item type. Uses the original platform album when available.</p>
+              <p class="text-xs text-muted-foreground">Keeps your source link and item type.</p>
               <Button onclick={applyCorrections}>Apply corrections</Button>
             </section>
           {/if}
