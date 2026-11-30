@@ -144,6 +144,32 @@ test('candidate selection previews corrections; only Apply changes the draft; as
   })
 })
 
+for (const albumName of ['My album', '']) {
+  test(`applying a match preserves a ${albumName ? 'renamed' : 'cleared'} album after reload`, async ({
+    page,
+  }) => {
+    await page.route('**/library/listen-later?**', (route) =>
+      route.fulfill({ json: { serializedItems: candidates } })
+    )
+    await paste(page)
+    const dialog = page.getByRole('dialog')
+    const album = dialog.getByLabel('Album', { exact: true })
+    await album.fill(albumName)
+    await dialog.getByRole('button', { name: 'Find MusicBrainz matches' }).click()
+    await dialog.getByRole('button', { name: /Corrected title/ }).click()
+    await dialog.getByRole('button', { name: 'Apply corrections' }).click()
+    await expect(album).toHaveValue(albumName)
+    await dialog.getByRole('button', { name: 'Add to List' }).click()
+    await expect(dialog).not.toBeVisible()
+    await page.reload()
+    const saved = await savedItems(page)
+    expect(saved[0]).toMatchObject({
+      albumName,
+      musicBrainzId: candidates[0].id,
+    })
+  })
+}
+
 test('a comma in one credit is distinct from two credits when searching, reviewing and saving', async ({
   page,
 }) => {
