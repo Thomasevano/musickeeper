@@ -19,10 +19,20 @@ precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 
 // NetworkFirst strategy for pages
+const startPage = new Request(new URL('/', self.location), {
+  cache: 'reload',
+  headers: { Accept: 'text/html' },
+})
 const pageStrategy = new NetworkFirst({
   cacheName: 'pages-cache',
   networkTimeoutSeconds: 3,
   plugins: [
+    {
+      // Adonis varies on Accept and X-Inertia. Match home navigations to the
+      // HTML saved during activation without mixing in Inertia JSON responses.
+      cacheKeyWillBeUsed: async ({ request }) =>
+        request.mode === 'navigate' && request.url === startPage.url ? startPage : request,
+    },
     new CacheableResponsePlugin({
       statuses: [0, 200],
     }),
@@ -95,5 +105,8 @@ self.addEventListener('install', () => self.skipWaiting())
 
 // Take control of all clients immediately
 self.addEventListener('activate', (event) => {
+  // The first visit is uncontrolled, and explicit update reloads bypass the page cache.
+  // Refresh the start page after precaching succeeds so its HTML uses this build's chunks.
+  event.waitUntil(pageStrategy.handle({ event, request: startPage }))
   event.waitUntil(self.clients.claim())
 })
