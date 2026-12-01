@@ -1,13 +1,17 @@
 import { expect, test } from '@playwright/test'
+import { listenLaterSeed, seedListenLaterItems } from './fixtures.js'
+
+test.describe.configure({ timeout: 120_000 })
+
+test.skip(
+  process.env.PLAYWRIGHT_BUILT_SERVER !== 'true' && !process.env.PLAYWRIGHT_BASE_URL,
+  'Requires a production build'
+)
 
 test('production worker precaches client assets and starts the home page offline', async ({
   page,
   context,
 }) => {
-  test.skip(
-    process.env.PLAYWRIGHT_BUILT_SERVER !== 'true' && !process.env.PLAYWRIGHT_BASE_URL,
-    'Requires a production build'
-  )
   await page.goto('/')
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
   const paths = await page.evaluate(async () => {
@@ -54,3 +58,32 @@ test('production worker precaches client assets and starts the home page offline
   await offline.getByRole('button', { name: 'Toggle theme' }).click()
   await expect(offline.getByRole('menuitem', { name: 'Dark' })).toBeVisible()
 })
+
+for (const library of ['saved album', 'empty list']) {
+  test(`first offline visit to Listen Later from Home and reload: ${library}`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/')
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
+    if (library === 'saved album') {
+      await seedListenLaterItems(page, [
+        listenLaterSeed({ id: 'offline-album', title: 'Discovery', artists: ['Daft Punk'] }),
+      ])
+    }
+    await context.setOffline(true)
+    await page.getByRole('navigation').getByRole('link', { name: 'Open MusicKeeper' }).click()
+    const album = page.getByRole('row').filter({ hasText: 'Discovery' })
+    const content =
+      library === 'saved album'
+        ? album.getByRole('cell', { name: 'Daft Punk', exact: true })
+        : page.getByText('Add your first item', { exact: false })
+    await expect(content).toBeVisible()
+    await page.reload()
+    await expect(content).toBeVisible()
+    if (library === 'saved album') {
+      const cover = album.getByRole('img', { name: 'Cover of Discovery' })
+      await expect(cover).not.toHaveJSProperty('naturalWidth', 0)
+    }
+  })
+}

@@ -41,6 +41,7 @@ export default defineConfig({
           'manifest.webmanifest',
           'favicon.ico',
           'musickeeper.svg',
+          'blank-album.svg',
           '{apple-touch-icon-*,maskable-icon-*,pwa-*}.png',
         ],
       },
