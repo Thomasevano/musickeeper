@@ -30,8 +30,19 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.js',
       injectManifest: {
-        globDirectory: 'build/public',
-        globPatterns: ['assets/**/*.{js,css,woff,woff2}'],
+        // Scan relative to the worker in public/, before Adonis copies it to build/.
+        // Client bundles are flat; assets/server/ contains the SSR bundles.
+        // Only Vite bundles have content hashes in their filenames.
+        dontCacheBustURLsMatching: /^assets\//,
+        globPatterns: [
+          'assets/*.{js,css,woff,woff2}',
+          'landing/*.{jpg,png}',
+          'landing/fonts/*.woff2',
+          'manifest.webmanifest',
+          'favicon.ico',
+          'musickeeper.svg',
+          '{apple-touch-icon-*,maskable-icon-*,pwa-*}.png',
+        ],
       },
       devOptions: {
         enabled: true,
