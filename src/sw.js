@@ -19,19 +19,21 @@ precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 
 // NetworkFirst strategy for pages
-const startPage = new Request(new URL('/', self.location), {
-  cache: 'reload',
-  headers: { Accept: 'text/html' },
-})
+const offlinePages = ['/', '/library/listen-later'].map(
+  (path) =>
+    new Request(new URL(path, self.location), { cache: 'reload', headers: { Accept: 'text/html' } })
+)
 const pageStrategy = new NetworkFirst({
   cacheName: 'pages-cache',
   networkTimeoutSeconds: 3,
   plugins: [
     {
-      // Adonis varies on Accept and X-Inertia. Match home navigations to the
-      // HTML saved during activation without mixing in Inertia JSON responses.
+      // Adonis varies on Accept and X-Inertia. Only full navigations should
+      // use the HTML saved during activation, never Inertia or search JSON.
       cacheKeyWillBeUsed: async ({ request }) =>
-        request.mode === 'navigate' && request.url === startPage.url ? startPage : request,
+        request.mode === 'navigate'
+          ? (offlinePages.find((page) => page.url === request.url) ?? request)
+          : request,
     },
     new CacheableResponsePlugin({
       statuses: [0, 200],
@@ -106,7 +108,7 @@ self.addEventListener('install', () => self.skipWaiting())
 // Take control of all clients immediately
 self.addEventListener('activate', (event) => {
   // The first visit is uncontrolled, and explicit update reloads bypass the page cache.
-  // Refresh the start page after precaching succeeds so its HTML uses this build's chunks.
-  event.waitUntil(pageStrategy.handle({ event, request: startPage }))
+  // Refresh both documents so an offline launch uses this build's chunks.
+  for (const request of offlinePages) event.waitUntil(pageStrategy.handle({ event, request }))
   event.waitUntil(self.clients.claim())
 })
