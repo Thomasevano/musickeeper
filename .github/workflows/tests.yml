@@ -2,6 +2,7 @@ name: Tests
 
 on:
   push:
+    branches-ignore: [ci/pr98-landing-probe]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
