@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.11.0](https://github.com/Thomasevano/musickeeper/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **paste:** replace the old link metadata/enrichment flow with platform metadata and explicit matching. Callers must use the revised contracts; saving does not require a MusicBrainz association.
+
+### Features
+
+* **api:** add unified FetchPlatformMetadata use case ([5bf62e4](https://github.com/Thomasevano/musickeeper/commit/5bf62e4c8d0b9987717664fe8bae1982838bb3e6))
+* **landing:** add the search-to-save demo ([5181120](https://github.com/Thomasevano/musickeeper/commit/51811205d0729ae44a6768d527d13971ad2404fa))
+* **landing:** add theme-aware product previews ([213da3a](https://github.com/Thomasevano/musickeeper/commit/213da3ad9d8749f15072cd578ffbc2cd8189b979))
+* **landing:** redesign page layout and navigation ([09986a1](https://github.com/Thomasevano/musickeeper/commit/09986a16e93f83d410d76e48200e677c5c804abb))
+* **links:** support items without MusicBrainz ([f45e203](https://github.com/Thomasevano/musickeeper/commit/f45e2039e404d6ce9cb8824ef14d9ff5f225fe2b)), closes [#42](https://github.com/Thomasevano/musickeeper/issues/42)
+* **paste:** clarify duplicate review choices ([cd28c16](https://github.com/Thomasevano/musickeeper/commit/cd28c16cac48bd477af720bbc8aabb0c17a92b94))
+* **paste:** clarify matching and choose covers ([3a6286b](https://github.com/Thomasevano/musickeeper/commit/3a6286b2f34225e7b71374b6922d38ae3e833721))
+* **paste:** gate new item editing behind duplicate review ([fd87628](https://github.com/Thomasevano/musickeeper/commit/fd8762862592c13cef0d0f14aaeaa58956a61f67)), closes [#74](https://github.com/Thomasevano/musickeeper/issues/74)
+* **paste:** make MusicBrainz matching explicit ([8313a88](https://github.com/Thomasevano/musickeeper/commit/8313a886cb56b50a23233a34bff3c4481823f169)), closes [#42](https://github.com/Thomasevano/musickeeper/issues/42)
+* **storage:** separate local keys from MusicBrainz ([db56e27](https://github.com/Thomasevano/musickeeper/commit/db56e27268e8c16d70cd4def31bc1e78b9170104)), closes [#42](https://github.com/Thomasevano/musickeeper/issues/42)
+
+
+### Bug Fixes
+
+* **deps:** resolve Dependabot security alerts ([69eaf9f](https://github.com/Thomasevano/musickeeper/commit/69eaf9fbc8be2434dcc0b7991d073ed4d7dd1205))
+* **docker:** reuse production dependency layers ([7d7ddee](https://github.com/Thomasevano/musickeeper/commit/7d7ddee0d05ddaf99a2adfc6e377434d21d60fbd))
+* **links:** recognize short YouTube source URLs ([cc9bfaf](https://github.com/Thomasevano/musickeeper/commit/cc9bfafa9ffb3841ea21eda469e95280b80324eb)), closes [#76](https://github.com/Thomasevano/musickeeper/issues/76)
+* **paste:** distinguish title tracks from albums ([d553be3](https://github.com/Thomasevano/musickeeper/commit/d553be343d37a403419ee56fa5f50742842b58ce))
+* **paste:** preserve album edits when applying a match ([ddb267f](https://github.com/Thomasevano/musickeeper/commit/ddb267fabbe52785b39063ffc44bb19399fffe23)), closes [#94](https://github.com/Thomasevano/musickeeper/issues/94)
+* **paste:** preserve duplicate review and focus ([ed58e64](https://github.com/Thomasevano/musickeeper/commit/ed58e647fc0d350253ace693484bd1d5bdae49a4))
+* **pwa:** open Listen Later on the first offline visit ([2a03fb2](https://github.com/Thomasevano/musickeeper/commit/2a03fb25700f592c19a49b6bbbc0fe18aa15db71))
+* **pwa:** precache client assets for offline startup ([4f02858](https://github.com/Thomasevano/musickeeper/commit/4f028583ef9777ec2751317066dc230fad011833))
+* reveal saved duplicates across list pages ([b661d61](https://github.com/Thomasevano/musickeeper/commit/b661d612c5c08f045f4be546bee28b3dd1bb3217))
+* **search:** support short music titles and artists ([304c003](https://github.com/Thomasevano/musickeeper/commit/304c0037f8148e9b40152be2756d86e3f306a495))
+* **storage:** guard library upgrades across tabs ([8aba53f](https://github.com/Thomasevano/musickeeper/commit/8aba53fbdad002c4e5c6211b1fb7bef1d8ac5936))
+
+
+### Miscellaneous Chores
+
+* **release:** target 0.11.0 ([4c9a9d5](https://github.com/Thomasevano/musickeeper/commit/4c9a9d5ec586434c511901ac360060b4f0e78955))
+
 ## [0.10.0](https://github.com/Thomasevano/musickeeper/compare/v0.9.0...v0.10.0) (2026-11-17)
 
 
