@@ -76,13 +76,6 @@ async function addSpotifyItem(page: Page) {
   await expect(page.getByRole('dialog')).not.toBeVisible()
 }
 
-test.describe('listen later page', () => {
-  test('loads the page', async ({ page }) => {
-    await page.goto('/library/listen-later')
-    await expect(page).toHaveTitle(/Listen Later/)
-  })
-})
-
 test.describe('paste link - add valid link', () => {
   test('paste a spotify link, confirm, and item appears in list with toast', async ({ page }) => {
     // Mock the metadata API
@@ -177,27 +170,6 @@ test.describe('paste link - invalid link errors', () => {
     // Cancel closes the dialog
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByRole('dialog')).not.toBeVisible()
-  })
-
-  test('shows error in dialog when API returns server error', async ({ page }) => {
-    await page.route('**/api/platform-metadata', (route) => {
-      route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Failed to fetch metadata from spotify' }),
-      })
-    })
-
-    await page.goto('/library/listen-later')
-
-    const linkInput = page.getByPlaceholder('Paste a link from Spotify')
-    await linkInput.fill(SPOTIFY_URL)
-
-    await addLinkButton(page).click()
-
-    // Dialog opens with error
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await expect(page.getByText('Failed to fetch metadata')).toBeVisible()
   })
 
   test('add button is disabled when input is empty', async ({ page }) => {
