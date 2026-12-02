@@ -1,8 +1,8 @@
 name: PR preview
 
-# Builds the production image for a pull request, deploys it to Coolify as a
-# preview of the production application, then runs the end-to-end suite against
-# that deployment. The preview is destroyed when the pull request closes.
+# Runs the end-to-end suite on a runner-local production build while building
+# and deploying the preview image. Smoke tests check the deployed preview,
+# which is destroyed when the pull request closes.
 #
 # Setup is documented in docs/pr-previews.md.
 
@@ -187,9 +187,11 @@ jobs:
           fi
 
   e2e:
-    name: End-to-end against preview
-    needs: deploy
+    name: End-to-end on runner
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     # Keep the image version in sync with the locked @playwright/test version.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -198,6 +200,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # The rollback is built from the pinned previous release commit.
+          persist-credentials: false
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
@@ -239,19 +242,65 @@ jobs:
             curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 "$url/app-version" >/dev/null
           done
           pnpm run test:e2e --grep @library-rollback
-      - name: Run test-only error page
-        run: pnpm run test:e2e --grep @test-only-route
+      - name: Run end-to-end tests on the production build
+        run: pnpm run test:e2e --workers 4 --grep-invert @library-rollback
         env:
           PLAYWRIGHT_BUILT_SERVER: 'true'
-      - name: Run end-to-end tests against preview
-        run: pnpm run test:e2e --grep-invert '@test-only-route|@library-rollback'
-        env:
-          PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.preview_url }}
       - name: Upload Playwright failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-test-results
+          name: playwright-local-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  smoke:
+    name: Smoke test deployed preview
+    needs: deploy
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    # Keep the image version in sync with the local E2E job.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_BASE_URL: ${{ needs.deploy.outputs.preview_url }}
+    steps:
+      - name: Verify public HTTPS routes
+        run: |
+          for check in '200 /' '200 /library/listen-later' '200 /app-version' '404 /__test/error-500'; do
+            expected=${check%% *}
+            path=${check#* }
+            status=$(curl --silent --show-error --proto '=https' --max-time 15 \
+              --output /dev/null --write-out '%{http_code}' "${PLAYWRIGHT_BASE_URL%/}${path}")
+            if [ "$status" != "$expected" ]; then
+              echo "::error::GET ${path} returned HTTP ${status}, expected ${expected}."
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          run_install: false
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify deployed worker and assets
+        run: pnpm run test:e2e tests/e2e/pwa_precache.spec.ts --trace retain-on-failure
+      - name: Upload Playwright failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-preview-results
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7

@@ -31,7 +31,8 @@ router
   })
   .prefix('/library')
 
-if (env.get('E2E_TEST_ROUTES', false)) {
+// Use the server's bind address, not the Host header supplied by a client.
+if (env.get('E2E_TEST_ROUTES', false) && process.env.HOST === '127.0.0.1') {
   router.get('/__test/error-500', () => {
     throw new Error('deliberate test error')
   })
