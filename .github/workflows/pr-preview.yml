@@ -52,13 +52,15 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Build and push preview image
+        env:
+          SOURCE_DATE_EPOCH: '0'
         uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile
           # A preview only ever runs on the Coolify host, so one arch is enough.
           platforms: linux/amd64
-          push: true
+          outputs: type=image,push=true,rewrite-timestamp=true
           tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.docker_tag }}
           cache-from: type=gha,scope=musickeeper-preview-min
           cache-to: type=gha,mode=min,scope=musickeeper-preview-min
