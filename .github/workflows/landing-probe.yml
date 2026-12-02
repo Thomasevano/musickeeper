@@ -28,7 +28,7 @@ jobs:
         run: >-
           pnpm exec playwright test tests/e2e/a11y.spec.ts
           --grep 'landing journey changes media without continuing playback across themes'
-          --project=chromium --workers=1 --retries=0 --trace=on
+          --project=chromium --workers=2 --retries=0 --repeat-each=10 --trace=retain-on-failure
       - uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
