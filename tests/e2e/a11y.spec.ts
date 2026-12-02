@@ -378,6 +378,31 @@ test('landing journey changes media without continuing playback across themes', 
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
+  const imagePath = '/landing/tpab-listened-light-mobile.png'
+  const isLightMobileImage = (url: string) => new URL(url).pathname === imagePath
+  const logImage = (event: string, details?: unknown) =>
+    console.log('[landing-light-mobile]', event, details ?? '')
+
+  page.on('request', (request) => {
+    if (isLightMobileImage(request.url())) logImage('started')
+  })
+  page.on('response', (response) => {
+    if (isLightMobileImage(response.url())) {
+      logImage('headers', {
+        status: response.status(),
+        fromServiceWorker: response.fromServiceWorker(),
+      })
+    }
+  })
+  page.on('requestfinished', (request) => {
+    if (isLightMobileImage(request.url())) {
+      logImage('finished', { durationMs: Math.round(request.timing().responseEnd) })
+    }
+  })
+  page.on('requestfailed', (request) => {
+    if (isLightMobileImage(request.url())) logImage('failed', request.failure()?.errorText)
+  })
+
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await page.goto('/')
   await page.waitForLoadState('networkidle')
@@ -469,7 +494,18 @@ test('landing journey changes media without continuing playback across themes', 
   await expect(video).toHaveCount(0)
   await loadedImage(savedImage, '-dark-mobile.png')
   await page.emulateMedia({ colorScheme: 'light' })
-  await loadedImage(savedImage, '-light-mobile.png')
+  await expect
+    .poll(() =>
+      savedImage.evaluate((element) => {
+        const img = element as HTMLImageElement
+        return {
+          complete: img.complete,
+          loaded: img.naturalWidth > 0,
+          path: img.currentSrc ? new URL(img.currentSrc).pathname : '',
+        }
+      })
+    )
+    .toEqual({ complete: true, loaded: true, path: imagePath })
   await expect(video).toHaveCount(0)
 })
 
