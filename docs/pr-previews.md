@@ -17,11 +17,13 @@ For every eligible pull request, GitHub Actions now:
 3. Deploys that exact image to a dedicated Coolify Docker Image application.
 4. Waits for Coolify to finish the deployment.
 5. Waits for the preview URL to answer HTTP 200.
-6. Runs the Playwright end-to-end suite against the deployed preview.
-7. Comments the preview URL and image tag on the pull request.
+6. Comments the preview URL and image tag on the pull request.
+7. Checks public HTTPS routes and runs Playwright smoke tests against the deployed worker and assets.
 8. Deletes the Coolify preview when the pull request closes or merges.
 
-The result is a production-image smoke test, not just a build test.
+The full Playwright suite runs on a local production build on a separate runner.
+It starts in parallel with the image build and does not wait for the deployment.
+The hosted smoke tests check the actual production image behind the preview proxy.
 
 ## Architecture
 
@@ -32,8 +34,9 @@ graph LR
   C --> D[POST Coolify deploy API with pr and docker_tag]
   D --> E[Poll deployment status]
   E --> F[Wait for preview HTTPS 200]
-  F --> G[Playwright against preview]
-  G --> H[Comment URL on PR]
+  F --> H[Comment URL on PR]
+  H --> G[Smoke test deployed preview]
+  A --> K[Playwright against runner-local production build]
   I[PR closed / merged] --> J[DELETE Coolify preview]
 ```
 
@@ -61,7 +64,10 @@ The workflow:
 - Polls the deployment API for `queued`, `in_progress`, `finished`, `failed`,
   and `cancelled-by-user`.
 - Waits for the resolved preview URL to return HTTP 200.
-- Runs the existing Playwright suite after deployment.
+- Runs the full Playwright suite, including rollback and the test-only error route,
+  on a runner-local production build in parallel with build and deployment.
+- After deployment, checks public HTTPS route responses, confirms the test-only
+  route is absent, and tests service-worker precaching and offline startup.
 - Updates one marked preview comment instead of creating a comment for every
   push.
 - Deletes the preview through Coolify's API when the PR closes.
@@ -83,11 +89,13 @@ Playwright supports two targets:
 - Without `PLAYWRIGHT_BASE_URL`, it starts a local server on
   `127.0.0.1:63136` with `E2E_TEST_ROUTES` enabled. The default is the
   development server; `PLAYWRIGHT_BUILT_SERVER=true` runs the production build.
+  The error fixture requires both the flag and a server bound to `127.0.0.1`.
+  Leave the flag unset on the deployed preview.
 - With `PLAYWRIGHT_BASE_URL`, it runs against the deployed Coolify preview.
 
-The workflow builds the app, runs tests tagged `@test-only-route` against that
-local production build, then excludes that tag while running the remaining
-suite against the Coolify preview.
+The local job runs the rollback test against two local builds, then runs the
+remaining tests against the current production build. The hosted job runs only
+`tests/e2e/pwa_precache.spec.ts`, which also runs in the local suite.
 
 ### `docs/pr-previews.md`
 
@@ -291,8 +299,10 @@ When debugging, distinguish these states:
 1. **Build failed**: GitHub could not create or push the image.
 2. **Deployment failed**: Coolify rejected the request or the container failed.
 3. **Deployment finished but HTTP failed**: DNS, TLS, port, or proxy routing.
-4. **HTTP passed but E2E failed**: the deployed application or test contract
-   is broken.
+4. **HTTP passed but hosted smoke failed**: check public routes, deployed assets,
+   and service-worker behavior.
+5. **Runner-local E2E failed**: check the production build and test diagnostics
+   independently of deployment.
 
 ## Verification record
 
