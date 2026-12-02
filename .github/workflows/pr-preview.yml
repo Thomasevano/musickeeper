@@ -141,6 +141,28 @@ jobs:
           echo '::error::Timed out waiting for the Coolify deployment to finish.'
           exit 1
 
+      - name: Report deployment milestones
+        # Status may contain private logs. Emit only UTC timestamps and fixed labels.
+        run: |
+          jq -r '
+            def milestone($label; $time):
+              $time | strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$")) | "\(.)  \($label)";
+            if type == "array" then .[0] else . end |
+            milestone("queued"; .created_at),
+            milestone("deploy phase started"; .deploy_started_at),
+            ((.logs | if type == "string" then fromjson? else . end) // [] |
+              [arrays[] | objects | select(.output | type == "string") |
+                {
+                  "Removing old containers.": "stopping old containers",
+                  "Pulling latest images from the registry.": "image pull started",
+                  "New container started.": "container started",
+                  "Waiting for healthcheck to pass on the new container.": "health check started",
+                  "New container is healthy.": "health check passed"
+                }[.output] as $label | select($label) | milestone($label; .timestamp)] |
+              if length == 0 then "Detailed deployment milestones unavailable." else .[] end),
+            milestone("finished"; .finished_at)
+          ' /tmp/status.json
+
       - name: Wait for the preview to answer
         timeout-minutes: 5
         env:
