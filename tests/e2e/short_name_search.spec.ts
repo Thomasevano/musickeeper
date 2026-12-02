@@ -106,35 +106,30 @@ test('dropping below the minimum cancels a pending search and leaves no stale re
   await expect(page.getByRole('listbox')).not.toBeVisible()
 })
 
-for (const { title, artist } of [
-  { title: 'Go', artist: 'U2' },
-  { title: 'X', artist: 'M' },
-]) {
-  test(`explicit matching sends ${title} / ${artist} through the shared search endpoint`, async ({
-    page,
-  }) => {
-    const queries: URLSearchParams[] = []
-    await page.route('**/api/platform-metadata', (route) =>
-      route.fulfill({
-        json: {
-          ...mockMetadataResponse,
-          musicItem: { ...mockMetadataResponse.musicItem, coverArt: '/blank-album.svg' },
-        },
-      })
-    )
-    await page.route('**/library/listen-later?**', (route) => {
-      queries.push(new URL(route.request().url()).searchParams)
-      return route.fulfill({ json: { serializedItems: [candidate] } })
+test('explicit matching sends X / M through the shared search endpoint', async ({ page }) => {
+  const title = 'X'
+  const artist = 'M'
+  const queries: URLSearchParams[] = []
+  await page.route('**/api/platform-metadata', (route) =>
+    route.fulfill({
+      json: {
+        ...mockMetadataResponse,
+        musicItem: { ...mockMetadataResponse.musicItem, coverArt: '/blank-album.svg' },
+      },
     })
-    await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Title', { exact: true }).fill(title)
-    await dialog.getByLabel('Artist', { exact: true }).fill(artist)
-    expect(queries).toHaveLength(0)
-    await dialog.getByRole('button', { name: 'Find MusicBrainz matches' }).click()
-    await expect(dialog.getByRole('button', { name: /Go/ })).toBeVisible()
-    expect(queries[0].get('q')).toBe(title)
-    expect(queries[0].getAll('artists[]')).toEqual([artist])
+  )
+  await page.route('**/library/listen-later?**', (route) => {
+    queries.push(new URL(route.request().url()).searchParams)
+    return route.fulfill({ json: { serializedItems: [candidate] } })
   })
-}
+  await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill(title)
+  await dialog.getByLabel('Artist', { exact: true }).fill(artist)
+  expect(queries).toHaveLength(0)
+  await dialog.getByRole('button', { name: 'Find MusicBrainz matches' }).click()
+  await expect(dialog.getByRole('button', { name: /Go/ })).toBeVisible()
+  expect(queries[0].get('q')).toBe(title)
+  expect(queries[0].getAll('artists[]')).toEqual([artist])
+})

@@ -101,13 +101,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`axe - ${colorScheme}`, () => {
     test.use({ colorScheme })
 
-    test('the requested colour scheme reaches the document', async ({ page }) => {
-      await page.goto('/library/listen-later')
-      const root = page.locator('html')
-      if (colorScheme === 'dark') await expect(root).toHaveClass(/dark/)
-      else await expect(root).not.toHaveClass(/dark/)
-    })
-
     test('home page', async ({ page }) => {
       await page.goto('/')
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -137,6 +130,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     test('listen later page, empty and populated', async ({ page }) => {
       await page.goto('/library/listen-later')
+      const root = page.locator('html')
+      if (colorScheme === 'dark') await expect(root).toHaveClass(/dark/)
+      else await expect(root).not.toHaveClass(/dark/)
       await expect(page.getByText('Add your first item by searching above')).toBeVisible()
       await expectAccessible(page, `listen later empty (${colorScheme})`)
 

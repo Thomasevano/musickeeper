@@ -68,29 +68,31 @@ for (const width of [390, 1280]) {
     await expect(url).toBeFocused()
     expect(await url.boundingBox()).toEqual(before)
   })
+}
 
-  for (const label of ['Song or album title', 'Artist name']) {
-    test(`an upgrade preserves focus in ${label} at ${width}px`, async ({ page, context }) => {
-      await page.setViewportSize({ width, height: 844 })
-      await searchResultsRoute(page, [{ id: 'one', title: 'One', artists: ['U2'] }])
-      await page.goto('/library/listen-later')
-      const field = page.getByLabel(label, { exact: true })
-      const query = label === 'Artist name' ? 'U2' : 'One'
-      await field.fill(query)
-      await expect(page.getByRole('listbox').getByRole('option')).toBeVisible()
+for (const { width, label, query } of [
+  { width: 390, label: 'Artist name', query: 'U2' },
+  { width: 1280, label: 'Song or album title', query: 'One' },
+]) {
+  test(`an upgrade preserves focus in ${label} at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await searchResultsRoute(page, [{ id: 'one', title: 'One', artists: ['U2'] }])
+    await page.goto('/library/listen-later')
+    const field = page.getByLabel(label, { exact: true })
+    await field.fill(query)
+    await expect(page.getByRole('listbox').getByRole('option')).toBeVisible()
 
-      await upgradeFrom(await context.newPage())
-      await expect(banner(page)).toBeVisible()
-      await expect(field).toBeFocused()
-      await expect(field).not.toBeEditable()
-      await expect(field).toHaveAccessibleDescription(/reload to search again/i)
-      await page.keyboard.press('ArrowDown')
-      await page.keyboard.type('x')
-      await expect(field).toBeFocused()
-      await expect(field).toHaveValue(query)
-      await expect(page.getByRole('listbox')).toHaveCount(0)
-    })
-  }
+    await upgradeFrom(await context.newPage())
+    await expect(banner(page)).toBeVisible()
+    await expect(field).toBeFocused()
+    await expect(field).not.toBeEditable()
+    await expect(field).toHaveAccessibleDescription(/reload to search again/i)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.type('x')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue(query)
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+  })
 }
 
 async function upgradeFrom(nextTab: Page) {

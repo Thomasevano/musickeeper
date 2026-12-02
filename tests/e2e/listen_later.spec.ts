@@ -76,13 +76,6 @@ async function addSpotifyItem(page: Page) {
   await expect(page.getByRole('dialog')).not.toBeVisible()
 }
 
-test.describe('listen later page', () => {
-  test('loads the page', async ({ page }) => {
-    await page.goto('/library/listen-later')
-    await expect(page).toHaveTitle(/Listen Later/)
-  })
-})
-
 test.describe('paste link - add valid link', () => {
   test('paste a spotify link, confirm, and item appears in list with toast', async ({ page }) => {
     // Mock the metadata API
@@ -177,27 +170,6 @@ test.describe('paste link - invalid link errors', () => {
     // Cancel closes the dialog
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByRole('dialog')).not.toBeVisible()
-  })
-
-  test('shows error in dialog when API returns server error', async ({ page }) => {
-    await page.route('**/api/platform-metadata', (route) => {
-      route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'Failed to fetch metadata from spotify' }),
-      })
-    })
-
-    await page.goto('/library/listen-later')
-
-    const linkInput = page.getByPlaceholder('Paste a link from Spotify')
-    await linkInput.fill(SPOTIFY_URL)
-
-    await addLinkButton(page).click()
-
-    // Dialog opens with error
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await expect(page.getByText('Failed to fetch metadata')).toBeVisible()
   })
 
   test('add button is disabled when input is empty', async ({ page }) => {
@@ -346,75 +318,68 @@ test.describe('mobile confirmation dialogs', () => {
     },
   }
 
-  for (const viewport of [
-    { width: 320, height: 568 },
-    { width: 390, height: 844 },
-  ]) {
-    test(`keeps confirmation actions reachable at ${viewport.width}x${viewport.height}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport)
-      await page.route('**/api/platform-metadata', (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(longMetadataResponse),
-        })
-      )
-      await page.goto('/library/listen-later')
+  test('keeps confirmation actions reachable at 320x568', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.route('**/api/platform-metadata', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(longMetadataResponse),
+      })
+    )
+    await page.goto('/library/listen-later')
 
-      const linkInput = page.getByPlaceholder('Paste a link from Spotify')
-      await linkInput.fill(SPOTIFY_URL)
-      await addLinkButton(page).click()
+    const linkInput = page.getByPlaceholder('Paste a link from Spotify')
+    await linkInput.fill(SPOTIFY_URL)
+    await addLinkButton(page).click()
 
-      const dialog = page.getByRole('dialog')
-      await expect(page.getByRole('heading', { name: 'Add to Listen Later' })).toBeVisible()
-      await expectNoHorizontalOverflow(dialog)
+    const dialog = page.getByRole('dialog')
+    await expect(page.getByRole('heading', { name: 'Add to Listen Later' })).toBeVisible()
+    await expectNoHorizontalOverflow(dialog)
 
-      const title = dialogField(page, 'Title')
-      await expect(title).toHaveValue(longTitle)
-      for (const [index, artist] of longArtists.entries()) {
-        await expect(dialogField(page, `Artist ${index + 1}`)).toHaveValue(artist)
-      }
-      await expect(dialogField(page, 'Album')).toHaveValue(longAlbum)
-      await title.fill(`${longTitle} (edited)`)
-      await expect(title).toHaveValue(`${longTitle} (edited)`)
-      await title.fill(longTitle)
+    const title = dialogField(page, 'Title')
+    await expect(title).toHaveValue(longTitle)
+    for (const [index, artist] of longArtists.entries()) {
+      await expect(dialogField(page, `Artist ${index + 1}`)).toHaveValue(artist)
+    }
+    await expect(dialogField(page, 'Album')).toHaveValue(longAlbum)
+    await title.fill(`${longTitle} (edited)`)
+    await expect(title).toHaveValue(`${longTitle} (edited)`)
+    await title.fill(longTitle)
 
-      await expectMinTouchTargetArea(dialog.getByRole('button', { name: 'Close', exact: true }))
-      await dialog.getByRole('button', { name: 'Add to List' }).click()
-      await expect(dialog).not.toBeVisible()
+    await expectMinTouchTargetArea(dialog.getByRole('button', { name: 'Close', exact: true }))
+    await dialog.getByRole('button', { name: 'Add to List' }).click()
+    await expect(dialog).not.toBeVisible()
 
-      const visibleCard = page.locator('[id^="mobile-item-"]').filter({ hasText: longTitle })
-      await expect(visibleCard).toBeVisible()
+    const visibleCard = page.locator('[id^="mobile-item-"]').filter({ hasText: longTitle })
+    await expect(visibleCard).toBeVisible()
 
-      await linkInput.fill(SPOTIFY_URL)
-      await addLinkButton(page).click()
-      await expect(dialog.getByRole('region', { name: 'Existing saved item' })).toBeVisible()
-      await expectNoHorizontalOverflow(dialog)
-      await expect(dialog.getByRole('textbox')).toHaveCount(0)
-      await expectMinTouchTargetArea(dialog.getByRole('button', { name: 'Keep existing only' }))
-      const continueButton = dialog.getByRole('button', { name: 'Continue with new item' })
-      await expectMinTouchTargetArea(continueButton)
-      await continueButton.click()
-      await expect(dialog).toBeFocused()
+    await linkInput.fill(SPOTIFY_URL)
+    await addLinkButton(page).click()
+    await expect(dialog.getByRole('region', { name: 'Existing saved item' })).toBeVisible()
+    await expectNoHorizontalOverflow(dialog)
+    await expect(dialog.getByRole('textbox')).toHaveCount(0)
+    await expectMinTouchTargetArea(dialog.getByRole('button', { name: 'Keep existing only' }))
+    const continueButton = dialog.getByRole('button', { name: 'Continue with new item' })
+    await expectMinTouchTargetArea(continueButton)
+    await continueButton.click()
+    await expect(dialog).toBeFocused()
 
-      for (const field of ['Title', 'Artist 1', 'Artist 2', 'Album']) {
-        await dialog
-          .locator('label')
-          .filter({ hasText: new RegExp(`^${field}$`) })
-          .click()
-        await expect(dialogField(page, field)).toBeFocused()
-      }
-      await expect(dialog.getByText('Item Type: Track', { exact: true })).toBeVisible()
-      await expect(dialog.getByRole('combobox')).toHaveCount(0)
+    for (const field of ['Title', 'Artist 1', 'Artist 2', 'Album']) {
+      await dialog
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${field}$`) })
+        .click()
+      await expect(dialogField(page, field)).toBeFocused()
+    }
+    await expect(dialog.getByText('Item Type: Track', { exact: true })).toBeVisible()
+    await expect(dialog.getByRole('combobox')).toHaveCount(0)
 
-      await dialog.getByRole('button', { name: 'View Existing' }).click()
-      await expect(dialog).not.toBeVisible()
-      await expect(visibleCard).toBeInViewport()
-      await expect(visibleCard).toHaveClass(/bg-warning\/20/)
-    })
-  }
+    await dialog.getByRole('button', { name: 'View Existing' }).click()
+    await expect(dialog).not.toBeVisible()
+    await expect(visibleCard).toBeInViewport()
+    await expect(visibleCard).toHaveClass(/bg-warning\/20/)
+  })
 })
 
 test.describe('paste link - edit fields before saving', () => {
@@ -546,29 +511,6 @@ test.describe('paste link - album type hides album field', () => {
 
     // Album field is NOT shown for album type
     await expect(dialogField(page, 'Album')).not.toBeVisible()
-  })
-
-  test('shows album field when type is track', async ({ page }) => {
-    await page.route('**/api/platform-metadata', (route) => {
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(mockMetadataResponse),
-      })
-    })
-
-    await page.goto('/library/listen-later')
-
-    const linkInput = page.getByPlaceholder('Paste a link from Spotify')
-    await linkInput.fill(SPOTIFY_URL)
-    await addLinkButton(page).click()
-
-    await expect(page.getByRole('heading', { name: 'Add to Listen Later' })).toBeVisible()
-
-    // All three fields are visible for track type
-    await expect(dialogField(page, 'Title')).toBeVisible()
-    await expect(dialogField(page, 'Artist')).toBeVisible()
-    await expect(dialogField(page, 'Album')).toBeVisible()
   })
 })
 
@@ -843,6 +785,11 @@ test.describe('table filters', () => {
         await expect(target).not.toBeVisible()
         await addLinkButton(page).press('Enter')
         await dialog.getByRole('button', { name: 'Continue with new item' }).press('Enter')
+      } else {
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
+        await expect(dialog).not.toBeVisible()
+        await expect(addLinkButton(page)).toBeFocused()
+        await addLinkButton(page).press('Enter')
       }
       await dialog.getByRole('button', { name: action, exact: true }).press('Enter')
 

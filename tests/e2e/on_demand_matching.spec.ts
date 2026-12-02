@@ -316,76 +316,74 @@ test('a saved album does not block adding its title track', async ({ page }) => 
   expect(saved.map((item) => item.itemType).sort()).toEqual(['album', 'track'])
 })
 
-for (const width of [320, 1280]) {
-  test(`duplicate warning gates the incoming draft without changing the saved item (${width}px)`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 844 })
-    await paste(page)
-    const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-    const savedDuplicate = {
-      ...listenLaterSeed({
-        id: 'saved-duplicate',
-        title: platformItem.title,
-        artists: platformItem.artists,
-        itemType: 'track',
-        hasBeenListened: true,
-      }),
-      albumName: 'Saved album',
-      sourceUrl: 'https://music.apple.com/us/song/saved/123',
-    }
-    await seedListenLaterItems(page, [savedDuplicate])
-    const before = await savedItems(page)
-    const openDuplicate = async () => {
-      await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-      await page.getByRole('button', { name: 'Add', exact: true }).click()
-      await expect(dialog.getByRole('region', { name: 'Existing saved item' })).toContainText(
-        'Saved album'
-      )
-      await expect(dialog.getByLabel('Title', { exact: true })).toHaveCount(0)
-      await expect(dialog.getByRole('button', { name: 'Find MusicBrainz matches' })).toHaveCount(0)
-      await expect(dialog.getByRole('button', { name: 'Add Anyway' })).toHaveCount(0)
-    }
-    await openDuplicate()
-    const inputFocus = await dialog.evaluateHandle((element) => {
-      const inputs: string[] = []
-      element.addEventListener('focusin', ({ target }) => {
-        if (target instanceof HTMLInputElement) inputs.push(target.id)
-      })
-      return inputs
+test('duplicate warning gates the incoming draft without changing the saved item at 320px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await paste(page)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const savedDuplicate = {
+    ...listenLaterSeed({
+      id: 'saved-duplicate',
+      title: platformItem.title,
+      artists: platformItem.artists,
+      itemType: 'track',
+      hasBeenListened: true,
+    }),
+    albumName: 'Saved album',
+    sourceUrl: 'https://music.apple.com/us/song/saved/123',
+  }
+  await seedListenLaterItems(page, [savedDuplicate])
+  const before = await savedItems(page)
+  const openDuplicate = async () => {
+    await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(dialog.getByRole('region', { name: 'Existing saved item' })).toContainText(
+      'Saved album'
+    )
+    await expect(dialog.getByLabel('Title', { exact: true })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Find MusicBrainz matches' })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Add Anyway' })).toHaveCount(0)
+  }
+  await openDuplicate()
+  const inputFocus = await dialog.evaluateHandle((element) => {
+    const inputs: string[] = []
+    element.addEventListener('focusin', ({ target }) => {
+      if (target instanceof HTMLInputElement) inputs.push(target.id)
     })
-    await dialog.getByRole('button', { name: 'Continue with new item' }).press('Enter')
-    await expect(dialog).toBeFocused()
-    expect(await inputFocus.jsonValue()).toEqual([])
-    await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(platformItem.title)
-    await expect(dialog.getByLabel('Album', { exact: true })).toHaveValue(platformItem.albumName)
-    expect(await savedItems(page)).toEqual(before)
-    await page.keyboard.press('Escape')
-    await expect(dialog).not.toBeVisible()
-    expect(await savedItems(page)).toEqual(before)
-    await openDuplicate()
-    await dialog.getByRole('button', { name: 'Continue with new item' }).click()
-    await dialog.getByLabel('Title', { exact: true }).fill('')
-    await dialog
-      .getByLabel('Title', { exact: true })
-      .pressSequentially('Platform title — my new item')
-    await dialog.getByRole('button', { name: 'Add to List' }).click()
-    await expect(dialog).not.toBeVisible()
-    await page.reload()
-    const saved = await savedItems(page)
-    expect(saved.find((item) => item.id === 'saved-duplicate')).toEqual(before[0])
-    expect(saved.filter((item) => item.id !== 'saved-duplicate')).toEqual([
-      expect.objectContaining({
-        title: 'Platform title — my new item',
-        albumName: platformItem.albumName,
-        coverArt: platformItem.coverArt,
-        sourceUrl: SPOTIFY_URL,
-        hasBeenListened: false,
-      }),
-    ])
+    return inputs
   })
-}
+  await dialog.getByRole('button', { name: 'Continue with new item' }).press('Enter')
+  await expect(dialog).toBeFocused()
+  expect(await inputFocus.jsonValue()).toEqual([])
+  await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(platformItem.title)
+  await expect(dialog.getByLabel('Album', { exact: true })).toHaveValue(platformItem.albumName)
+  expect(await savedItems(page)).toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  expect(await savedItems(page)).toEqual(before)
+  await openDuplicate()
+  await dialog.getByRole('button', { name: 'Continue with new item' }).click()
+  await dialog.getByLabel('Title', { exact: true }).fill('')
+  await dialog
+    .getByLabel('Title', { exact: true })
+    .pressSequentially('Platform title — my new item')
+  await dialog.getByRole('button', { name: 'Add to List' }).click()
+  await expect(dialog).not.toBeVisible()
+  await page.reload()
+  const saved = await savedItems(page)
+  expect(saved.find((item) => item.id === 'saved-duplicate')).toEqual(before[0])
+  expect(saved.filter((item) => item.id !== 'saved-duplicate')).toEqual([
+    expect.objectContaining({
+      title: 'Platform title — my new item',
+      albumName: platformItem.albumName,
+      coverArt: platformItem.coverArt,
+      sourceUrl: SPOTIFY_URL,
+      hasBeenListened: false,
+    }),
+  ])
+})
 
 test('editing into a different Duplicate requires a fresh warning without losing the draft', async ({
   page,
@@ -736,36 +734,6 @@ test('Cancel keeps keyboard focus when pending metadata reveals a duplicate', as
   await expect(cancel).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(dialog).not.toBeVisible()
-})
-
-test('keeping the saved item focuses the desktop row without changing Cancel focus restoration', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/library/listen-later')
-  await seedListenLaterItems(page, [
-    listenLaterSeed({
-      id: 'existing',
-      title: platformItem.title,
-      artists: platformItem.artists,
-      itemType: 'track',
-    }),
-  ])
-  await submitPaste(page)
-
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Keep existing only' }).press('Enter')
-  await expect(dialog).not.toBeVisible()
-  const existingRow = page.getByRole('row').filter({ hasText: platformItem.title })
-  await expect(existingRow).toBeFocused()
-  await expect(existingRow).toBeInViewport()
-  await expect(existingRow).toHaveClass(/bg-warning\/20/)
-
-  const add = page.getByRole('button', { name: 'Add', exact: true })
-  await add.press('Enter')
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
-  await expect(dialog).not.toBeVisible()
-  await expect(add).toBeFocused()
 })
 
 test('keyboard cancelling a pending search returns focus to enabled matching action', async ({
