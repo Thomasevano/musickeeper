@@ -59,7 +59,8 @@ The workflow:
 - Skips fork pull requests because repository secrets are unavailable to them.
 - Uses per-PR concurrency with `cancel-in-progress: true`.
 - Builds and pushes `pr-<number>-<short-head-sha>` to GHCR.
-- Uses a dedicated GitHub Actions cache scope: `musickeeper-preview`.
+- Exports final image layers to the `musickeeper-preview-min` cache. Release
+  builds keep their separate caches for intermediate build stages.
 - Calls Coolify's deployment API with the PR number and Docker tag.
 - Polls the deployment API for `queued`, `in_progress`, `finished`, `failed`,
   and `cancelled-by-user`.
