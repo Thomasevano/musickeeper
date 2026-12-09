@@ -52,80 +52,79 @@ function sortListenLaterItems(items: ListenLaterItem[]): ListenLaterItem[] {
 }
 
 function openDatabase(indexedDBInstance: IDBFactory, onBlocked: () => void): Promise<IDBDatabase> {
-  const { promise, resolve, reject } = Promise.withResolvers<IDBDatabase>()
-  const request = indexedDBInstance.open(DB_NAME, DB_VERSION)
-  request.onblocked = onBlocked
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDBInstance.open(DB_NAME, DB_VERSION)
+    request.onblocked = onBlocked
 
-  request.onerror = () => reject(new Error(`Failed to open database: ${request.error?.message}`))
-  request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(new Error(`Failed to open database: ${request.error?.message}`))
+    request.onsuccess = () => resolve(request.result)
 
-  request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
-    const db = (event.target as IDBOpenDBRequest).result
-    const oldVersion = event.oldVersion
+    request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
+      const db = (event.target as IDBOpenDBRequest).result
+      const oldVersion = event.oldVersion
 
-    // Create object store for fresh installs
-    if (oldVersion < 1) {
-      db.createObjectStore(STORE_NAME, {
-        keyPath: 'id',
-        autoIncrement: true,
-      })
-    }
-
-    // Migration from version 1 to 2: add type field to existing items
-    if (oldVersion < 2 && oldVersion >= 1) {
-      const transaction = (event.target as IDBOpenDBRequest).transaction
-      if (transaction) {
-        const objectStore = transaction.objectStore(STORE_NAME)
-        let counter = 0
-
-        objectStore.openCursor().onsuccess = (cursorEvent) => {
-          const cursor = (cursorEvent.target as IDBRequest<IDBCursorWithValue>).result
-          if (cursor) {
-            const item = cursor.value
-            // Add type field to existing items (default to 'track')
-            if (!item.type) {
-              item.type = 'track'
-            }
-            // Add addedAt field to existing items (use counter to preserve order)
-            if (!item.addedAt) {
-              item.addedAt = counter++
-            }
-            cursor.update(item)
-            cursor.continue()
-          }
-        }
+      // Create object store for fresh installs
+      if (oldVersion < 1) {
+        db.createObjectStore(STORE_NAME, {
+          keyPath: 'id',
+          autoIncrement: true,
+        })
       }
-    }
 
-    // Migration from version 2 to 3: backfill externalLinks = [] on existing items
-    if (oldVersion < 3 && oldVersion >= 2) {
-      const transaction = (event.target as IDBOpenDBRequest).transaction
-      if (transaction) {
-        const objectStore = transaction.objectStore(STORE_NAME)
+      // Migration from version 1 to 2: add type field to existing items
+      if (oldVersion < 2 && oldVersion >= 1) {
+        const transaction = (event.target as IDBOpenDBRequest).transaction
+        if (transaction) {
+          const objectStore = transaction.objectStore(STORE_NAME)
+          let counter = 0
 
-        objectStore.openCursor().onsuccess = (cursorEvent) => {
-          const cursor = (cursorEvent.target as IDBRequest<IDBCursorWithValue>).result
-          if (cursor) {
-            const item = cursor.value
-            if (!item.externalLinks) {
-              item.externalLinks = []
-              const updateReq = cursor.update(item)
-              updateReq.onerror = () => {
-                console.error(
-                  'Failed to backfill externalLinks for item %o:',
-                  item.id,
-                  updateReq.error
-                )
+          objectStore.openCursor().onsuccess = (cursorEvent) => {
+            const cursor = (cursorEvent.target as IDBRequest<IDBCursorWithValue>).result
+            if (cursor) {
+              const item = cursor.value
+              // Add type field to existing items (default to 'track')
+              if (!item.type) {
+                item.type = 'track'
               }
+              // Add addedAt field to existing items (use counter to preserve order)
+              if (!item.addedAt) {
+                item.addedAt = counter++
+              }
+              cursor.update(item)
+              cursor.continue()
             }
-            cursor.continue()
+          }
+        }
+      }
+
+      // Migration from version 2 to 3: backfill externalLinks = [] on existing items
+      if (oldVersion < 3 && oldVersion >= 2) {
+        const transaction = (event.target as IDBOpenDBRequest).transaction
+        if (transaction) {
+          const objectStore = transaction.objectStore(STORE_NAME)
+
+          objectStore.openCursor().onsuccess = (cursorEvent) => {
+            const cursor = (cursorEvent.target as IDBRequest<IDBCursorWithValue>).result
+            if (cursor) {
+              const item = cursor.value
+              if (!item.externalLinks) {
+                item.externalLinks = []
+                const updateReq = cursor.update(item)
+                updateReq.onerror = () => {
+                  console.error(
+                    'Failed to backfill externalLinks for item %o:',
+                    item.id,
+                    updateReq.error
+                  )
+                }
+              }
+              cursor.continue()
+            }
           }
         }
       }
     }
-  }
-
-  return promise
+  })
 }
 
 // Keep transaction creation and the store name together.
@@ -133,23 +132,21 @@ const storeFor = (db: IDBDatabase, mode: IDBTransactionMode) =>
   db.transaction(STORE_NAME, mode).objectStore(STORE_NAME)
 
 function getAllItems(db: IDBDatabase): Promise<ListenLaterItem[]> {
-  const { promise, resolve, reject } = Promise.withResolvers<ListenLaterItem[]>()
-  const request = storeFor(db, 'readonly').getAll()
+  return new Promise<ListenLaterItem[]>((resolve, reject) => {
+    const request = storeFor(db, 'readonly').getAll()
 
-  request.onsuccess = () => resolve(sortListenLaterItems(request.result))
-  request.onerror = () => reject(new Error(`Failed to get items: ${request.error?.message}`))
-
-  return promise
+    request.onsuccess = () => resolve(sortListenLaterItems(request.result))
+    request.onerror = () => reject(new Error(`Failed to get items: ${request.error?.message}`))
+  })
 }
 
 function getItem(db: IDBDatabase, itemId: string | number): Promise<ListenLaterItem | null> {
-  const { promise, resolve, reject } = Promise.withResolvers<ListenLaterItem | null>()
-  const request = storeFor(db, 'readonly').get(itemId)
+  return new Promise<ListenLaterItem | null>((resolve, reject) => {
+    const request = storeFor(db, 'readonly').get(itemId)
 
-  request.onsuccess = () => resolve(request.result || null)
-  request.onerror = () => reject(new Error(`Failed to get item: ${request.error?.message}`))
-
-  return promise
+    request.onsuccess = () => resolve(request.result || null)
+    request.onerror = () => reject(new Error(`Failed to get item: ${request.error?.message}`))
+  })
 }
 
 function addItem(
@@ -157,8 +154,6 @@ function addItem(
   input: NewListenLaterItem,
   addedAt: Date
 ): Promise<ListenLaterItem> {
-  const { promise, resolve, reject } = Promise.withResolvers<ListenLaterItem>()
-
   // Every field is copied explicitly and arrays are rebuilt: IndexedDB
   // structured-clones what it is given and rejects Svelte's reactive proxies
   // with a DataCloneError. Keeping that here means no caller has to know.
@@ -178,60 +173,57 @@ function addItem(
     musicBrainzId: input.musicBrainzId,
   }
 
-  const store = storeFor(db, 'readwrite')
-  const request = store.add(item)
+  return new Promise<ListenLaterItem>((resolve, reject) => {
+    const store = storeFor(db, 'readwrite')
+    const request = store.add(item)
 
-  store.transaction.oncomplete = () => resolve(item)
-  store.transaction.onabort = () =>
-    reject(new Error(`Failed to add item: ${store.transaction.error?.message}`))
-  request.onerror = () => reject(new Error(`Failed to add item: ${request.error?.message}`))
-
-  return promise
+    store.transaction.oncomplete = () => resolve(item)
+    store.transaction.onabort = () =>
+      reject(new Error(`Failed to add item: ${store.transaction.error?.message}`))
+    request.onerror = () => reject(new Error(`Failed to add item: ${request.error?.message}`))
+  })
 }
 
 function removeItem(db: IDBDatabase, itemId: string | number): Promise<void> {
-  const { promise, resolve, reject } = Promise.withResolvers<void>()
-  const store = storeFor(db, 'readwrite')
-  const request = store.delete(itemId)
+  return new Promise<void>((resolve, reject) => {
+    const store = storeFor(db, 'readwrite')
+    const request = store.delete(itemId)
 
-  store.transaction.oncomplete = () => resolve()
-  store.transaction.onabort = () =>
-    reject(new Error(`Failed to remove item: ${store.transaction.error?.message}`))
-  request.onerror = () => reject(new Error(`Failed to remove item: ${request.error?.message}`))
-
-  return promise
+    store.transaction.oncomplete = () => resolve()
+    store.transaction.onabort = () =>
+      reject(new Error(`Failed to remove item: ${store.transaction.error?.message}`))
+    request.onerror = () => reject(new Error(`Failed to remove item: ${request.error?.message}`))
+  })
 }
 
 function toggleItemListened(
   db: IDBDatabase,
   itemId: string | number
 ): Promise<ListenLaterItem | null> {
-  const { promise, resolve, reject } = Promise.withResolvers<ListenLaterItem | null>()
+  return new Promise<ListenLaterItem | null>((resolve, reject) => {
+    // One readwrite transaction for the read and the write, so the flip cannot
+    // interleave with another writer.
+    const store = storeFor(db, 'readwrite')
+    const getRequest = store.get(itemId)
+    let updatedItem: ListenLaterItem | null = null
+    store.transaction.oncomplete = () => resolve(updatedItem)
+    store.transaction.onabort = () =>
+      reject(new Error(`Failed to update item: ${store.transaction.error?.message}`))
 
-  // One readwrite transaction for the read and the write, so the flip cannot
-  // interleave with another writer.
-  const store = storeFor(db, 'readwrite')
-  const getRequest = store.get(itemId)
-  let updatedItem: ListenLaterItem | null = null
-  store.transaction.oncomplete = () => resolve(updatedItem)
-  store.transaction.onabort = () =>
-    reject(new Error(`Failed to update item: ${store.transaction.error?.message}`))
+    getRequest.onsuccess = () => {
+      const item = getRequest.result
+      if (!item) return
 
-  getRequest.onsuccess = () => {
-    const item = getRequest.result
-    if (!item) return
+      item.hasBeenListened = !item.hasBeenListened
+      const updateRequest = store.put(item)
 
-    item.hasBeenListened = !item.hasBeenListened
-    const updateRequest = store.put(item)
+      updatedItem = item
+      updateRequest.onerror = () =>
+        reject(new Error(`Failed to update item: ${updateRequest.error?.message}`))
+    }
 
-    updatedItem = item
-    updateRequest.onerror = () =>
-      reject(new Error(`Failed to update item: ${updateRequest.error?.message}`))
-  }
-
-  getRequest.onerror = () => reject(new Error(`Failed to get item: ${getRequest.error?.message}`))
-
-  return promise
+    getRequest.onerror = () => reject(new Error(`Failed to get item: ${getRequest.error?.message}`))
+  })
 }
 
 /**
@@ -243,32 +235,30 @@ function updateItemExternalLinks(
   itemId: string | number,
   externalLinks: ExternalLink[]
 ): Promise<ListenLaterItem | null> {
-  const { promise, resolve, reject } = Promise.withResolvers<ListenLaterItem | null>()
+  return new Promise<ListenLaterItem | null>((resolve, reject) => {
+    const store = storeFor(db, 'readwrite')
+    const getRequest = store.get(itemId)
+    let updatedItem: ListenLaterItem | null = null
+    store.transaction.oncomplete = () => resolve(updatedItem)
+    store.transaction.onabort = () =>
+      reject(new Error(`Failed to update item: ${store.transaction.error?.message}`))
 
-  const store = storeFor(db, 'readwrite')
-  const getRequest = store.get(itemId)
-  let updatedItem: ListenLaterItem | null = null
-  store.transaction.oncomplete = () => resolve(updatedItem)
-  store.transaction.onabort = () =>
-    reject(new Error(`Failed to update item: ${store.transaction.error?.message}`))
+    getRequest.onsuccess = () => {
+      const item = getRequest.result
+      if (!item) return
 
-  getRequest.onsuccess = () => {
-    const item = getRequest.result
-    if (!item) return
+      // Rebuilt for the same reason `addItem` rebuilds arrays: a Svelte proxy
+      // reaching IndexedDB throws a DataCloneError.
+      item.externalLinks = externalLinks.map((link) => ({ ...link }))
+      const updateRequest = store.put(item)
 
-    // Rebuilt for the same reason `addItem` rebuilds arrays: a Svelte proxy
-    // reaching IndexedDB throws a DataCloneError.
-    item.externalLinks = externalLinks.map((link) => ({ ...link }))
-    const updateRequest = store.put(item)
+      updatedItem = item
+      updateRequest.onerror = () =>
+        reject(new Error(`Failed to update item: ${updateRequest.error?.message}`))
+    }
 
-    updatedItem = item
-    updateRequest.onerror = () =>
-      reject(new Error(`Failed to update item: ${updateRequest.error?.message}`))
-  }
-
-  getRequest.onerror = () => reject(new Error(`Failed to get item: ${getRequest.error?.message}`))
-
-  return promise
+    getRequest.onerror = () => reject(new Error(`Failed to get item: ${getRequest.error?.message}`))
+  })
 }
 
 /**
