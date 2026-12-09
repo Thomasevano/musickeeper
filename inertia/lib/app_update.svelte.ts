@@ -107,27 +107,28 @@ async function prepareServiceWorker() {
   await registration.update()
   const worker = registration.installing ?? registration.waiting
   if (!worker) return
-  const { promise, resolve, reject } = Promise.withResolvers<void>()
-  const timer = setTimeout(
-    () => finish(new Error('The update is not ready. Please try again.')),
-    15_000
-  )
-  const finish = (error?: Error) => {
-    clearTimeout(timer)
-    worker.removeEventListener('statechange', changed)
-    navigator.serviceWorker.removeEventListener('controllerchange', changed)
-    if (error) reject(error)
-    else resolve()
-  }
-  const changed = () => {
-    if (worker.state === 'redundant') finish(new Error('The update could not be installed.'))
-    else if (worker.state === 'activated' && navigator.serviceWorker.controller === worker) finish()
-    else if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING' })
-  }
-  worker.addEventListener('statechange', changed)
-  navigator.serviceWorker.addEventListener('controllerchange', changed)
-  changed()
-  await promise
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () => finish(new Error('The update is not ready. Please try again.')),
+      15_000
+    )
+    const finish = (error?: Error) => {
+      clearTimeout(timer)
+      worker.removeEventListener('statechange', changed)
+      navigator.serviceWorker.removeEventListener('controllerchange', changed)
+      if (error) reject(error)
+      else resolve()
+    }
+    const changed = () => {
+      if (worker.state === 'redundant') finish(new Error('The update could not be installed.'))
+      else if (worker.state === 'activated' && navigator.serviceWorker.controller === worker)
+        finish()
+      else if (worker.state === 'installed') worker.postMessage({ type: 'SKIP_WAITING' })
+    }
+    worker.addEventListener('statechange', changed)
+    navigator.serviceWorker.addEventListener('controllerchange', changed)
+    changed()
+  })
 }
 
 export async function prepareReload(): Promise<URL> {

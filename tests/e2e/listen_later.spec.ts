@@ -76,6 +76,44 @@ async function addSpotifyItem(page: Page) {
   await expect(page.getByRole('dialog')).not.toBeVisible()
 }
 
+test('keeps existing and new Listen Later Items with Promise.withResolvers unavailable (simulated)', async ({
+  context,
+  page,
+}) => {
+  const firstTitle = mockMetadataResponse.musicItem.title
+  const secondTitle = 'Together Forever'
+  let title = firstTitle
+  await page.route('**/api/platform-metadata', (route) =>
+    route.fulfill({
+      json: {
+        ...mockMetadataResponse,
+        musicItem: { ...mockMetadataResponse.musicItem, id: title, title },
+      },
+    })
+  )
+  await page.route('**/api/links?**', (route) => route.fulfill({ json: { externalLinks: [] } }))
+  await page.goto('/library/listen-later')
+  await addSpotifyItem(page)
+  const first = page.getByRole('row').filter({ hasText: firstTitle })
+  const second = page.getByRole('row').filter({ hasText: secondTitle })
+  await expect(first).toHaveCount(1)
+
+  await context.addInitScript(() => {
+    Reflect.deleteProperty(Promise, 'withResolvers')
+  })
+  await page.reload()
+  expect(await page.evaluate(() => typeof Promise.withResolvers)).toBe('undefined')
+  await expect(first).toHaveCount(1)
+
+  title = secondTitle
+  await addSpotifyItem(page)
+  await expect(second).toHaveCount(1)
+  await page.reload()
+  expect(await page.evaluate(() => typeof Promise.withResolvers)).toBe('undefined')
+  await expect(first).toHaveCount(1)
+  await expect(second).toHaveCount(1)
+})
+
 test.describe('paste link - add valid link', () => {
   test('paste a spotify link, confirm, and item appears in list with toast', async ({ page }) => {
     // Mock the metadata API
