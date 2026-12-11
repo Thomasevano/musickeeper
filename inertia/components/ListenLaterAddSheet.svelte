@@ -72,4 +72,17 @@
     height: calc(var(--add-viewport-height, 100dvh) - var(--sheet-gap));
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
+
+  /* Keep the 44px Close button and the first visible result clear of confirmations. */
+  :global(body:has(.add-music-sheet) [data-sonner-toast][data-y-position='top']) {
+    max-width: calc(100vw - 5.25rem - env(safe-area-inset-right));
+  }
+
+  :global(body:has(.add-music-sheet) [data-sonner-toast][data-y-position='top'] [data-title]) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
 </style>
