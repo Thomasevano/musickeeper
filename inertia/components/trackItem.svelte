@@ -21,7 +21,7 @@
   ].filter(Boolean).join(' · '))
 </script>
 
-<li class="flex min-w-0 items-center gap-2.5 py-3 md:px-2">
+<li class="flex min-w-0 items-center gap-2.5 rounded-sm py-3 has-focus-visible:bg-accent has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring md:px-2">
   <CoverArt src={item.coverArt} alt="" size="xs" class="shrink-0" />
   <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
     <p class="font-semibold leading-tight">{item.title}</p>
@@ -32,7 +32,7 @@
   <Button
     variant="outline"
     size="sm"
-    class="min-w-11 shrink-0 aria-disabled:opacity-50"
+    class="min-w-11 shrink-0 focus-visible:ring-0 focus-visible:ring-offset-0 aria-disabled:opacity-50"
     aria-disabled={saving || undefined}
     aria-busy={saving || undefined}
     data-search-action
