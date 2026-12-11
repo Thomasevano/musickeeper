@@ -1,5 +1,11 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mockMetadataRoute, SPOTIFY_URL, searchResultsRoute, resultOptions } from './fixtures.js'
+import {
+  openSearch,
+  mockMetadataRoute,
+  SPOTIFY_URL,
+  searchResultsRoute,
+  resultActions,
+} from './fixtures.js'
 
 const productionOrigin = 'https://musickeeper.app'
 const listPath = '/library/listen-later'
@@ -43,7 +49,7 @@ async function captureActivity(page: Page) {
 
 async function addItem(page: Page) {
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Add to Listen Later' })).toBeVisible()
   await page.getByRole('button', { name: 'Add to List' }).click()
   await expect(page.getByRole('dialog')).not.toBeVisible()
@@ -66,7 +72,7 @@ test('successful save qualifies once; reading and a rejected duplicate do not', 
     .poll(() => events)
     .toEqual([{ name: 'active_use', options: { props: { action: 'item_saved' } } }])
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Existing saved item' })).toBeVisible()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(events).toEqual([{ name: 'active_use', options: { props: { action: 'item_saved' } } }])
@@ -130,7 +136,7 @@ test('list actions report status changes, external clicks, and confirmed removal
     .toEqual({ name: 'active_use', options: { props: { action: 'item_removed' } } })
 })
 
-test('search result add and remove both qualify without counting link backfill', async ({
+test('search save and row deletion qualify, but revealing the row and backfill do not', async ({
   page,
   baseURL,
 }) => {
@@ -139,16 +145,23 @@ test('search result add and remove both qualify without counting link backfill',
   await searchResultsRoute(page, [{ id: 'search-item' }])
   await page.route('**/api/links?*', (route) => route.fulfill({ json: { externalLinks: [] } }))
   await page.goto(productionOrigin + listPath)
-  await page.getByRole('combobox', { name: 'Song or album title' }).fill('Never')
-  const result = resultOptions(page).first()
+  await openSearch(page)
+  await page.getByRole('textbox', { name: 'Song or album title' }).fill('Never')
+  const result = resultActions(page).first()
   await expect(result).toBeVisible()
   await result.click()
-  await expect(result).toHaveAttribute('aria-selected', 'true')
+  await expect(result).toHaveAccessibleName(/^View in list/)
   await expect
     .poll(() => events)
     .toEqual([{ name: 'active_use', options: { props: { action: 'item_saved' } } }])
   await result.click()
-  await expect(result).toHaveAttribute('aria-selected', 'false')
+  const row = page.getByRole('row').filter({ hasText: 'Never Gonna Give You Up' })
+  await expect(row).toBeFocused()
+  expect(events).toHaveLength(1)
+  await row.getByRole('button', { name: /^Open menu/ }).click()
+  await page.getByRole('menuitem', { name: /^Delete/ }).click()
+  await page.getByRole('button', { name: /^Confirm/ }).click()
+  await expect(row).toHaveCount(0)
   await expect
     .poll(() => events)
     .toEqual([
@@ -169,7 +182,7 @@ test('a failed local save is not active usage', async ({ page, baseURL }) => {
     }
   })
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Add to Listen Later' })).toBeVisible()
   await page.getByRole('button', { name: 'Add to List' }).click()
   await expect(page.getByRole('dialog')).toContainText('Failed to save item')

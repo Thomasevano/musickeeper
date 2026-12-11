@@ -6,22 +6,18 @@ import {
   listenLaterSeed,
   mockMetadataResponse,
   mockMetadataRoute,
-  resultOptions,
-  searchResultsRoute,
+  musicReview,
+  openSearch,
+  resultActions,
+  searchResults,
   seedListenLaterItems,
   settleAnimations,
 } from './fixtures.js'
 
-// The "Add" link button shares its accessible-name prefix with the sortable
-// "Added" column header, so it must be matched exactly.
-const addLinkButton = (page: Page) => page.getByRole('button', { name: 'Add', exact: true })
+const addLinkButton = (page: Page) => page.getByRole('button', { name: 'Review link', exact: true })
 
-// The search combobox is labelled "Song or album title", which contains both
-// "Title" and "Album" as substrings, and the item-type trigger is named after
-// the type it holds - "Album" once an album is selected. Scope editable-field
-// lookups to the text boxes inside the dialog.
 const dialogField = (page: Page, label: string) =>
-  page.getByRole('dialog').getByRole('textbox', { name: label, exact: true })
+  musicReview(page).getByRole('textbox', { name: label, exact: true })
 
 async function expectMinTouchTarget(locator: Locator) {
   await expect(locator).toBeVisible()
@@ -297,6 +293,8 @@ test.describe('paste link - duplicate detection', () => {
       await page.setViewportSize(viewport)
       const visibleItem = page.locator(`[id^="${itemPrefix}"]`).first()
       const expectedId = await visibleItem.getAttribute('id')
+      if (layout === 'mobile card')
+        await page.getByRole('button', { name: 'Add music', exact: true }).click()
       await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
       await addLinkButton(page).click()
       await page.evaluate(() => {
@@ -317,7 +315,7 @@ test.describe('paste link - duplicate detection', () => {
       await page.getByRole('button', { name: 'Keep existing only' }).click()
       await expect(visibleItem).toBeInViewport()
       await expect(visibleItem).toHaveClass(/bg-warning\/20/)
-      await expect(page.getByRole('dialog')).not.toBeVisible()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
       await expect(page.locator(`[id^="${itemPrefix}"]`)).toHaveCount(1)
       await expect(visibleItem).toBeVisible()
       await expect
@@ -377,7 +375,7 @@ test.describe('mobile confirmation dialogs', () => {
       await linkInput.fill(SPOTIFY_URL)
       await addLinkButton(page).click()
 
-      const dialog = page.getByRole('dialog')
+      const dialog = musicReview(page)
       await expect(page.getByRole('heading', { name: 'Add to Listen Later' })).toBeVisible()
       await expectNoHorizontalOverflow(dialog)
 
@@ -398,6 +396,7 @@ test.describe('mobile confirmation dialogs', () => {
       const visibleCard = page.locator('[id^="mobile-item-"]').filter({ hasText: longTitle })
       await expect(visibleCard).toBeVisible()
 
+      await page.getByRole('button', { name: 'Add music', exact: true }).click()
       await linkInput.fill(SPOTIFY_URL)
       await addLinkButton(page).click()
       await expect(dialog.getByRole('region', { name: 'Existing saved item' })).toBeVisible()
@@ -643,6 +642,7 @@ test.describe('artist-only search', () => {
     })
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     await page.getByLabel('Artist name', { exact: true }).fill('angele')
 
     await expect.poll(() => searchUrls.length).toBeGreaterThan(0)
@@ -650,101 +650,6 @@ test.describe('artist-only search', () => {
     const requestUrl = new URL(searchUrls[0])
     expect(requestUrl.searchParams.get('artist')).toBe('angele')
     expect(requestUrl.searchParams.has('q')).toBe(false)
-  })
-})
-
-test.describe('search results - add and remove', () => {
-  test('opens the list instead of deleting one of two copies with the same match', async ({
-    page,
-  }) => {
-    const recording = { id: '12345678-1234-4234-8234-123456789abc', title: 'One', artists: ['U2'] }
-    const copies = ['spotify', 'youtube'].map((platform) => ({
-      ...listenLaterSeed({ ...recording, id: platform, itemType: 'track' }),
-      musicBrainzId: recording.id,
-      externalLinks: [
-        {
-          platform,
-          label: platform,
-          url: `https://example.com/${platform}`,
-          category: 'stream' as const,
-        },
-      ],
-    }))
-    await searchResultsRoute(page, [recording])
-    await page.goto('/library/listen-later')
-    await seedListenLaterItems(page, copies)
-    const search = page.getByLabel('Artist name', { exact: true })
-    await search.fill('U2')
-    const result = resultOptions(page)
-    await expect(result).toContainText('View 2 copies')
-    await search.press('ArrowDown')
-    await expect(result).toBeFocused()
-    await result.press('Enter')
-    await expect(
-      page.getByRole('heading', { name: 'Listen Later List', exact: true })
-    ).toBeFocused()
-
-    const copy = (platform: string) =>
-      page.getByRole('row').filter({
-        has: page.getByRole('link', { name: platform, exact: true }),
-      })
-    await expect(copy('spotify')).toBeVisible()
-    await copy('youtube').getByRole('button', { name: 'Open menu' }).click()
-    await page.getByRole('menuitem', { name: /^Delete/ }).click()
-    await page.getByRole('button', { name: 'Confirm' }).click()
-    await expect(copy('youtube')).toHaveCount(0)
-    await page.reload()
-    await expect(copy('spotify')).toBeVisible()
-    await expect(copy('youtube')).toHaveCount(0)
-  })
-
-  test('adding then removing from the search results toasts and updates the list', async ({
-    page,
-  }) => {
-    await page.route('**/api/links*', (route) => {
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ externalLinks: [] }),
-      })
-    })
-
-    await page.route('**/library/listen-later*', async (route) => {
-      const url = new URL(route.request().url())
-
-      if (!url.searchParams.has('type')) {
-        await route.continue()
-        return
-      }
-
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ serializedItems: [mockMetadataResponse.musicItem] }),
-      })
-    })
-
-    await page.goto('/library/listen-later')
-    await page.getByLabel('Artist name', { exact: true }).fill('Rick Astley')
-
-    // One result, and clicking it toggles: the option is named by the lines it
-    // prints, so both states answer to the same name.
-    const searchResult = resultOptions(page)
-    await searchResult.click()
-
-    await expect(
-      page.getByText('"Never Gonna Give You Up" by Rick Astley added to your list')
-    ).toBeVisible()
-
-    const itemRow = page.getByRole('row').filter({ hasText: 'Never Gonna Give You Up' })
-    await expect(itemRow).toBeVisible()
-
-    await searchResult.click()
-
-    await expect(
-      page.getByText('"Never Gonna Give You Up" by Rick Astley removed from your list')
-    ).toBeVisible()
-    await expect(itemRow).not.toBeVisible()
   })
 })
 
@@ -840,9 +745,10 @@ test.describe('table filters', () => {
 
       const target = page.locator(mobile ? '#mobile-item-original' : '#item-original')
       await expect(target).not.toBeVisible()
+      if (mobile) await page.getByRole('button', { name: 'Add music', exact: true }).click()
       await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
       await addLinkButton(page).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = musicReview(page)
       if (mobile) {
         // Editing and cancelling the draft must leave the list exactly as it was.
         await dialog.getByRole('button', { name: 'Continue with new item' }).press('Enter')
@@ -1172,12 +1078,19 @@ test.describe('mobile breakpoint controls', () => {
     ])
 
     const mobileCard = page.locator('#mobile-item-touch-target-item')
+    const addMusic = page.getByRole('button', { name: 'Add music', exact: true })
+    await expectMinTouchTarget(addMusic)
+    await addMusic.click()
+    await expectAllMinTouchTargets(page.locator('#link-url').or(addLinkButton(page)))
+    await openSearch(page)
+    for (const id of ['search-type', 'search-title', 'search-artist']) {
+      await expectMinTouchTarget(page.locator(`#${id}`))
+    }
+    const sheet = page.getByRole('dialog', { name: 'Add music' })
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).not.toBeVisible()
+    await expect(addMusic).toBeFocused()
     const controls = [
-      page.locator('#link-url'),
-      addLinkButton(page),
-      page.locator('#search-type'),
-      page.locator('#search-title'),
-      page.locator('#search-artist'),
       page.getByRole('combobox', { name: 'Status', exact: true }),
       page.getByRole('combobox', { name: 'Type', exact: true }),
       page.getByRole('combobox', { name: 'Sort', exact: true }),
@@ -1306,7 +1219,9 @@ test.describe('mobile navigation', () => {
     await expect(mobileCard.getByRole('button', { name: 'Open menu' })).toBeVisible()
     await expect(platformLink).toBeVisible()
     await expectMinTouchTarget(platformLink)
+    await page.getByRole('button', { name: 'Add music', exact: true }).click()
     await expectStacked(page.locator('#link-url'), addLinkButton(page))
+    await openSearch(page)
     await expectStacked(page.locator('#search-title'), page.locator('#search-artist'))
     await expect
       .poll(() =>
@@ -1381,7 +1296,8 @@ test.describe('mobile navigation', () => {
     await expect(page.getByRole('heading', { name: 'Are you sure?' })).toBeVisible()
     await page.getByRole('button', { name: 'Confirm' }).click()
     await expect(mobileCard).not.toBeVisible()
-    await expect(page.getByText('Add your first item by searching above')).toBeVisible()
+    await expect(page.getByText('Your list is stored in this browser.')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Music link URL' })).toBeVisible()
 
     await page.reload()
     await expect(mobileCard).not.toBeVisible()
@@ -1488,9 +1404,10 @@ test.describe('add performance', () => {
     })
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     await page.getByLabel('Song or album title', { exact: true }).fill('Instant Add')
 
-    const result = page.getByRole('option', { name: /Title: Instant Add Track/ })
+    const result = resultActions(page).filter({ hasText: 'Instant Add Track' })
     await expect(result).toBeVisible()
     await result.click()
 
@@ -1549,6 +1466,7 @@ test.describe('cover art', () => {
     })
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     await page.getByLabel('Song or album title', { exact: true }).fill('Artless')
 
     const cover = page.locator('#search-results-list img').first()
@@ -1582,12 +1500,13 @@ test.describe('cover art', () => {
     })
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     await page.getByLabel('Song or album title', { exact: true }).fill('Held search')
 
-    const loadingRow = page.locator('ul[role="listbox"] li')
-    await expect(loadingRow).toBeVisible()
-    await expect(loadingRow.locator('img')).toHaveCount(0)
-    await expect(loadingRow.locator('div.animate-pulse.h-32.w-32')).toBeVisible()
+    const panel = searchResults(page)
+    await expect(panel).toContainText('Searching…')
+    await expect(panel.locator('img')).toHaveCount(0)
+    await expect(panel.locator('.size-10.animate-pulse')).toBeVisible()
 
     releaseSearch()
   })
