@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test'
-import { mockMetadataResponse, SPOTIFY_URL } from './fixtures.js'
+import {
+  openSearch,
+  mockMetadataResponse,
+  resultActions,
+  searchResults,
+  SPOTIFY_URL,
+} from './fixtures.js'
 
 const candidate = {
   ...mockMetadataResponse.musicItem,
@@ -27,6 +33,7 @@ for (const { field, value, parameter } of [
       queries.push(new URL(route.request().url()).searchParams)
       return route.fulfill({ json: { serializedItems: [candidate] } })
     })
+    await openSearch(page)
     const input = page.getByLabel(field, { exact: true })
     await input.fill(value.slice(0, 1))
     await page.clock.runFor(500)
@@ -36,7 +43,7 @@ for (const { field, value, parameter } of [
     await page.clock.runFor(299)
     expect(queries).toHaveLength(0)
     await page.clock.runFor(1)
-    await expect(page.getByRole('listbox').getByRole('option')).toContainText('Go')
+    await expect(resultActions(page)).toContainText('Go')
     expect(queries).toHaveLength(1)
     expect(queries[0].get(parameter)).toBe(value)
   })
@@ -50,6 +57,7 @@ test('typing resets the debounce instead of searching every intermediate value',
     titles.push(new URL(route.request().url()).searchParams.get('q') ?? '')
     return route.fulfill({ json: { serializedItems: [candidate] } })
   })
+  await openSearch(page)
   const input = page.getByLabel('Song or album title', { exact: true })
   await input.fill('Go')
   await page.clock.runFor(200)
@@ -57,7 +65,7 @@ test('typing resets the debounce instead of searching every intermediate value',
   await page.clock.runFor(299)
   expect(titles).toEqual([])
   await page.clock.runFor(1)
-  await expect(page.getByRole('listbox').getByRole('option')).toBeVisible()
+  await expect(resultActions(page)).toBeVisible()
   expect(titles).toEqual(['Gor'])
 })
 
@@ -69,12 +77,13 @@ test('a short artist filter is preserved when the title meets the live-search mi
     queries.push(new URL(route.request().url()).searchParams)
     return route.fulfill({ json: { serializedItems: [candidate] } })
   })
+  await openSearch(page)
   await page.getByLabel('Artist name', { exact: true }).fill('X')
   await page.clock.runFor(300)
   expect(queries).toHaveLength(0)
   await page.getByLabel('Song or album title', { exact: true }).fill('Go')
   await page.clock.runFor(300)
-  await expect(page.getByRole('listbox').getByRole('option')).toBeVisible()
+  await expect(resultActions(page)).toBeVisible()
   expect(queries[0].get('q')).toBe('Go')
   expect(queries[0].get('artist')).toBe('X')
 })
@@ -91,6 +100,7 @@ test('dropping below the minimum cancels a pending search and leaves no stale re
     await route.fulfill({ json: { serializedItems: [candidate] } })
     completed()
   })
+  await openSearch(page)
   const input = page.getByLabel('Song or album title', { exact: true })
   await input.fill('Go')
   await page.clock.runFor(300)
@@ -103,7 +113,7 @@ test('dropping below the minimum cancels a pending search and leaves no stale re
   await cancelled
   release()
   await handled
-  await expect(page.getByRole('listbox')).not.toBeVisible()
+  await expect(searchResults(page)).not.toBeVisible()
 })
 
 for (const { title, artist } of [
@@ -127,7 +137,7 @@ for (const { title, artist } of [
       return route.fulfill({ json: { serializedItems: [candidate] } })
     })
     await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Review link', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Title', { exact: true }).fill(title)
     await dialog.getByLabel('Artist', { exact: true }).fill(artist)
