@@ -7,6 +7,7 @@ import {
   searchResults,
   searchResultsRoute,
   seedListenLaterItems,
+  settleAnimations,
 } from './fixtures.js'
 import {
   add,
@@ -19,6 +20,15 @@ import {
   searchType,
   view,
 } from './discovery_fixtures.js'
+
+async function expectUncoveredView(page: Page, text = confirmation(page)) {
+  const toast = page.locator('[data-sonner-toast]').filter({ has: text })
+  await expect(toast).toBeInViewport()
+  await settleAnimations(page)
+  const message = (await toast.boundingBox())!
+  const action = (await view(page).boundingBox())!
+  expect(message.y + message.height).toBeLessThanOrEqual(action.y)
+}
 
 async function enterDiscovery(page: Page) {
   await openSearch(page)
@@ -69,6 +79,10 @@ for (const width of [320, 390]) {
       await expect(confirmation(page)).toHaveCount(1)
       await expect(sheet).toBeVisible()
       await expect(view(page)).toBeVisible()
+      await expectUncoveredView(page)
+      const close = (await sheet.getByRole('button', { name: 'Close' }).boundingBox())!
+      const toast = (await page.locator('[data-sonner-toast]').boundingBox())!
+      expect(toast.x + toast.width).toBeLessThanOrEqual(close.x)
       await page.setViewportSize(viewport)
       await view(page).tap()
       const card = page.getByRole('article').filter({ hasText: 'Discovery' })
@@ -96,6 +110,29 @@ for (const width of [320, 390]) {
     })
   }
 }
+
+test('a long save confirmation leaves a scrolled result visible at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const album = {
+    ...discoveryAlbum,
+    title: 'Discovery (Anniversary Edition)',
+    artists: ['Daft Punk', 'Pharrell Williams', 'Nile Rodgers'],
+  }
+  await searchResultsRoute(page, [album, ...samples.slice(0, 7)])
+  await page.route('**/api/links?*', (route) => route.fulfill(spotifyLinkResponse))
+  await page.goto(path)
+  await seedListenLaterItems(page, samples.slice(-1))
+  await page.getByRole('button', { name: 'Add music', exact: true }).tap()
+  await enterDiscovery(page)
+  await add(page).evaluate((button) => button.scrollIntoView({ block: 'start' }))
+  await add(page).tap()
+  const fullMessage = page.getByText(
+    'Added Discovery (Anniversary Edition) by Daft Punk, Pharrell Williams, Nile Rodgers to Listen Later.'
+  )
+  await expectUncoveredView(page, fullMessage)
+  await view(page).tap()
+  await expect(page.getByRole('article').filter({ hasText: album.title })).toBeFocused()
+})
 
 test('the sheet explains offline search, respects composing Escape, and restores its opener', async ({
   page,
@@ -147,6 +184,7 @@ test('an empty 320px library goes directly to first-add and stays there after sa
   await add(page).tap()
   await expect(view(page)).toBeVisible()
   await expect(artist(page)).toHaveValue('Daft Punk')
+  await expectUncoveredView(page)
   await view(page).tap()
   await expect(page.getByRole('article').filter({ hasText: 'Discovery' })).toBeFocused()
 })

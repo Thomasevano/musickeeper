@@ -226,7 +226,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Add to List' }).click()
 
       await expect(
-        page.getByText('"Never Gonna Give You Up" by Rick Astley added to your list')
+        page.getByText('Added Never Gonna Give You Up by Rick Astley to Listen Later.')
       ).toBeVisible()
       await expectAccessible(page, `toast (${colorScheme})`)
     })
@@ -781,7 +781,7 @@ test.describe('announcements', () => {
     await page.getByRole('button', { name: 'Add to List' }).click()
 
     const toast = notifications.locator('[data-sonner-toast][aria-live="polite"]', {
-      hasText: '"Never Gonna Give You Up" by Rick Astley added to your list',
+      hasText: 'Added Never Gonna Give You Up by Rick Astley to Listen Later.',
     })
     await expect(toast).toBeVisible()
   })
@@ -904,7 +904,7 @@ test.describe('accessible names', () => {
     await artist.press('Tab')
     await expect(action).toBeFocused()
     await action.press('Enter')
-    await expect(page.getByText('Nightcall added to Listen Later.')).toBeVisible()
+    await expect(page.getByText('Added Nightcall by Rick Astley to Listen Later.')).toBeVisible()
     await expect(action).toHaveAccessibleName(/^View in list\s*: Nightcall/)
     await expect(action).toBeFocused()
     await action.press('Escape')

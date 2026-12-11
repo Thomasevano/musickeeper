@@ -25,7 +25,7 @@ export const add = (page: Page) =>
 export const view = (page: Page) =>
   searchResults(page).getByRole('button', { name: /^View in list\s*: Discovery/ })
 export const confirmation = (page: Page) =>
-  page.getByText('Discovery added to Listen Later.', { exact: true })
+  page.getByText('Added Discovery by Daft Punk to Listen Later.', { exact: true })
 export const samples = Array.from({ length: 20 }, (_, index) =>
   listenLaterSeed({ id: `seed-${index}`, title: `Album ${String(index + 1).padStart(2, '0')}` })
 )
