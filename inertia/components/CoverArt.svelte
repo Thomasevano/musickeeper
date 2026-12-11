@@ -6,7 +6,7 @@
   interface CoverArtProps extends HTMLAttributes<HTMLDivElement> {
     src: string | undefined
     alt: string
-    size?: 'sm' | 'md' | 'lg'
+    size?: 'xs' | 'sm' | 'md' | 'lg'
     class?: string
   }
 
@@ -36,6 +36,7 @@
   const isLoading = $derived(!currentSourceLoadState.settled)
 
   const sizeClasses = {
+    xs: 'size-10',
     sm: 'h-16 w-16',
     md: 'h-32 w-32',
     lg: 'h-48 w-48',

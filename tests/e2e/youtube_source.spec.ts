@@ -27,7 +27,7 @@ for (const applyMatch of [false, true]) {
     }
     await page.goto('/library/listen-later')
     await page.getByPlaceholder('Paste a link from Spotify').fill(sourceUrl)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Review link', exact: true }).click()
     const dialog = page.getByRole('dialog')
     if (applyMatch) {
       await dialog.getByRole('button', { name: 'Find MusicBrainz matches' }).click()

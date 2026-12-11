@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { listenLaterSeed, resultOptions, searchResultsRoute, SPOTIFY_URL } from './fixtures.js'
+import {
+  listenLaterSeed,
+  openSearch,
+  resultActions,
+  searchResultsRoute,
+  SPOTIFY_URL,
+} from './fixtures.js'
 
 const rollbackURL = process.env.PLAYWRIGHT_ROLLBACK_URL
 const library = '/library/listen-later'
@@ -56,11 +62,14 @@ test('v4 survives rollback and redeploy', { tag: '@library-rollback' }, async ({
     }
   }
   const search = page.getByLabel('Song or album title', { exact: true })
-  const result = (title: string) => resultOptions(page).filter({ hasText: title })
+  const legacyResult = (title: string) =>
+    page.getByRole('listbox').getByRole('option').filter({ hasText: title })
   const dialog = page.getByRole('dialog')
   const addLink = async (url = SPOTIFY_URL) => {
     await page.getByPlaceholder('Paste a link from Spotify').fill(url)
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page
+      .getByRole('button', { name: rolledBack ? 'Add' : 'Review link', exact: true })
+      .click()
   }
 
   // Switch application servers behind the same browser origin. IndexedDB is
@@ -166,10 +175,10 @@ test('v4 survives rollback and redeploy', { tag: '@library-rollback' }, async ({
   await expect(forwardItem.getByText('Listened', { exact: true })).toBeVisible()
   await expectForwardLinks()
   await search.fill('recording')
-  await expect(result(legacy.title)).toHaveAttribute('aria-selected', 'true')
-  await expect(result(forward.title)).toHaveAttribute('aria-selected', 'true')
+  await expect(legacyResult(legacy.title)).toHaveAttribute('aria-selected', 'true')
+  await expect(legacyResult(forward.title)).toHaveAttribute('aria-selected', 'true')
   const backfill = page.waitForRequest((request) => request.url().includes('/api/links?'))
-  await result(rollback.title).click()
+  await legacyResult(rollback.title).click()
   const backfillRequest = await backfill
   expect(new URL(backfillRequest.url()).searchParams.get('mbid')).toBe(rollback.id)
   await expect(row(rollback.title).getByRole('link', { name: 'Spotify' })).toHaveAttribute(
@@ -187,8 +196,8 @@ test('v4 survives rollback and redeploy', { tag: '@library-rollback' }, async ({
   await expectForwardLinks()
   await expect(forwardItem.getByText('Listened', { exact: true })).toBeVisible()
   await search.fill('recording')
-  await expect(result(rollback.title)).toHaveAttribute('aria-selected', 'true')
-  await expect(result(pasted.title)).toHaveAttribute('aria-selected', 'true')
+  await expect(legacyResult(rollback.title)).toHaveAttribute('aria-selected', 'true')
+  await expect(legacyResult(pasted.title)).toHaveAttribute('aria-selected', 'true')
   const afterRollback = await snapshot()
   expect(afterRollback.version).toBe(4)
   expect(afterRollback.rows).toHaveLength(5)
@@ -212,8 +221,12 @@ test('v4 survives rollback and redeploy', { tag: '@library-rollback' }, async ({
     await expect(row(recording.title)).toBeVisible()
   }
   await expectForwardLinks()
+  await openSearch(page)
   await search.fill('recording')
-  await expect(result(rollback.title)).toHaveAttribute('aria-selected', 'true')
-  await expect(result(pasted.title)).toHaveAttribute('aria-selected', 'true')
+  for (const recording of [rollback, pasted]) {
+    await expect(resultActions(page).filter({ hasText: recording.title })).toHaveAccessibleName(
+      /^View in list/
+    )
+  }
   expect(await snapshot()).toEqual(afterRollback)
 })

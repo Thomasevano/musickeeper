@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { SPOTIFY_URL, seedListenLaterItems, listenLaterSeed } from './fixtures.js'
+import { SPOTIFY_URL, seedListenLaterItems, listenLaterSeed, musicReview } from './fixtures.js'
 
 const platformItem = {
   id: 'platform-draft',
@@ -44,7 +44,7 @@ async function submitPaste(page: Page) {
   await page.route('**/api/links?**', (route) => route.fulfill({ json: { externalLinks: [] } }))
   await page.goto('/library/listen-later')
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
 }
 
 async function paste(page: Page) {
@@ -348,7 +348,7 @@ for (const width of [320, 1280]) {
   }) => {
     await page.setViewportSize({ width, height: 844 })
     await paste(page)
-    const dialog = page.getByRole('dialog')
+    const dialog = musicReview(page)
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     const savedDuplicate = {
       ...listenLaterSeed({
@@ -363,9 +363,10 @@ for (const width of [320, 1280]) {
     }
     await seedListenLaterItems(page, [savedDuplicate])
     const before = await savedItems(page)
+    if (width === 320) await page.getByRole('button', { name: 'Add music', exact: true }).click()
     const openDuplicate = async () => {
       await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-      await page.getByRole('button', { name: 'Add', exact: true }).click()
+      await page.getByRole('button', { name: 'Review link', exact: true }).click()
       await expect(dialog.getByRole('region', { name: 'Existing saved item' })).toContainText(
         'Saved album'
       )
@@ -434,7 +435,7 @@ test('editing into a different Duplicate requires a fresh warning without losing
   ])
   const before = await savedItems(page)
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Continue with new item' }).click()
   await dialog.getByLabel('Album', { exact: true }).fill('My incoming album edit')
@@ -532,7 +533,7 @@ test('save abandons pending matching; late results cannot change saved metadata 
   expect(saved[0]).toMatchObject({ title: platformItem.title })
   expect(saved[0].musicBrainzId).toBeUndefined()
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await dialog.getByRole('button', { name: 'Continue with new item' }).click()
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(platformItem.title)
   release()
@@ -682,7 +683,7 @@ test('keyboard matching cancellation and Apply return focus; closing returns to 
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue(candidates[0].title)
   await page.keyboard.press('Escape')
   await expect(dialog).not.toBeVisible()
-  await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Review link', exact: true })).toBeFocused()
 })
 
 test('current edits drive search; Apply rechecks Duplicate against reviewed metadata', async ({
@@ -698,9 +699,10 @@ test('current edits drive search; Apply rechecks Duplicate against reviewed meta
       itemType: 'track',
     }),
   ])
+  await page.getByRole('button', { name: 'Add music', exact: true }).click()
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  const dialog = page.getByRole('dialog')
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
+  const dialog = musicReview(page)
   await dialog.getByLabel('Title', { exact: true }).fill('Edited search title')
   await dialog.getByLabel('Artist', { exact: true }).fill('Edited search artist')
   const requested = page.waitForRequest((request) =>
@@ -754,7 +756,7 @@ test('Cancel keeps keyboard focus when pending metadata reveals a duplicate', as
     await route.fallback()
   })
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await expect(dialog.getByText('Loading metadata...')).toBeVisible()
   await cancel.focus()
   release()
@@ -787,7 +789,7 @@ test('keeping the saved item focuses the desktop row without changing Cancel foc
   await expect(existingRow).toBeInViewport()
   await expect(existingRow).toHaveClass(/bg-warning\/20/)
 
-  const add = page.getByRole('button', { name: 'Add', exact: true })
+  const add = page.getByRole('button', { name: 'Review link', exact: true })
   await add.press('Enter')
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
   await expect(dialog).not.toBeVisible()
@@ -961,11 +963,11 @@ test('closing a held platform request prevents it replacing a newer draft', asyn
     })
   })
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await requested
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue(
     'New platform title'
   )
