@@ -153,7 +153,7 @@ test.describe('paste link - add valid link', () => {
 
     // Success toast appears
     await expect(
-      page.getByText('"Never Gonna Give You Up" by Rick Astley added to your list')
+      page.getByText('Added Never Gonna Give You Up by Rick Astley to Listen Later.')
     ).toBeVisible()
   })
 })
@@ -476,7 +476,7 @@ test.describe('paste link - edit fields before saving', () => {
 
     // Toast shows the edited title
     await expect(
-      page.getByText('"Together Forever" by Rick Astley, Someone Else added to your list')
+      page.getByText('Added Together Forever by Rick Astley, Someone Else to Listen Later.')
     ).toBeVisible()
   })
 

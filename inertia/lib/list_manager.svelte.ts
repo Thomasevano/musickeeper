@@ -56,6 +56,14 @@ async function fetchSearchLinks(item: MusicItem): Promise<ExternalLink[]> {
   }
 }
 
+function confirmAdded({ title, artists }: MusicItem) {
+  const credits = artists
+    .map((artist) => artist.trim())
+    .filter(Boolean)
+    .join(', ')
+  toast.success(`Added ${title}${credits ? ` by ${credits}` : ''} to Listen Later.`)
+}
+
 export function createListManager(): ListManager {
   let items = $state<PendingListenLaterItem[]>([])
   let status = $state<ListStatus>('loading')
@@ -112,7 +120,7 @@ export function createListManager(): ListManager {
     }
 
     trackQualifyingActivity('item_saved')
-    toast.success(`${item.title} added to Listen Later.`)
+    confirmAdded(stored)
     void backfillSearchLinks(item, stored.id)
   }
 
@@ -169,7 +177,7 @@ export function createListManager(): ListManager {
     onSaved()
     trackQualifyingActivity('item_saved')
     items = [...items, stored]
-    toast.success(`${musicItemName(stored)} added to your list`)
+    confirmAdded(stored)
     void trackWrite(() => backfillPasteLinks(stored)).catch((error) =>
       console.error('Error saving external links:', error)
     )

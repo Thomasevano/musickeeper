@@ -19,6 +19,18 @@ async function deleteRow(page: import('@playwright/test').Page, title: string) {
 
 test.use({ serviceWorkers: 'block' })
 
+test('the save confirmation uses just the title when no artist is credited', async ({ page }) => {
+  await searchResultsRoute(page, [{ id: 'uncredited', title: 'Field Recording', artists: [] }])
+  await page.route('**/api/links?*', (route) => route.fulfill({ json: { externalLinks: [] } }))
+  await page.goto('/library/listen-later')
+  await openSearch(page)
+  await page.getByLabel('Song or album title').fill('Field Recording')
+  await resultActions(page).click()
+  await expect(
+    page.getByText('Added Field Recording to Listen Later.', { exact: true })
+  ).toBeVisible()
+})
+
 test('an earlier search save cannot replace links after removing and saving the same result again', async ({
   page,
 }) => {
@@ -191,7 +203,7 @@ test('an aborted Discovery save keeps the draft and can be retried', async ({ pa
   await result.click()
   await expect(page.getByText('Could not add "Discovery" by Daft Punk')).toBeVisible()
   await expect(page.getByRole('row')).toHaveCount(0)
-  await expect(page.getByText('Discovery added to Listen Later.')).toHaveCount(0)
+  await expect(page.getByText('Added Discovery by Daft Punk to Listen Later.')).toHaveCount(0)
   await expect(title).toHaveValue(discoveryAlbum.title)
   await expect(page.getByRole('region', { name: 'Search results' })).toContainText('1 album')
   expect(linkLookups).toBe(0)
@@ -283,7 +295,9 @@ test.describe('search results - save and reveal', () => {
     const searchResult = resultActions(page)
     await searchResult.click()
 
-    await expect(page.getByText('Never Gonna Give You Up added to Listen Later.')).toBeVisible()
+    await expect(
+      page.getByText('Added Never Gonna Give You Up by Rick Astley to Listen Later.')
+    ).toBeVisible()
 
     const itemRow = page.getByRole('row').filter({ hasText: 'Never Gonna Give You Up' })
     await expect(itemRow).toBeVisible()
