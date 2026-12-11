@@ -704,9 +704,15 @@ test.describe('keyboard', () => {
     await title.press('ArrowDown')
     await expect(resultActions(page).first()).toBeFocused()
 
+    const rows = page.getByRole('list', { name: 'Matches' }).getByRole('listitem')
+    await expect(rows.first()).toHaveCSS('outline-width', '2px')
+    await expect(rows.nth(1)).toHaveCSS('outline-style', 'none')
+
     const last = resultActions(page).last()
     for (let press = 1; press < count; press += 1) await page.keyboard.press('ArrowDown')
     await expect(last).toBeFocused()
+    await expect(rows.last()).toHaveCSS('outline-width', '2px')
+    await expect(rows.first()).toHaveCSS('outline-style', 'none')
 
     // The scroll region followed the focus, which is what the axe rule is asking
     // about: a keyboard user can see every result action without a pointer.
