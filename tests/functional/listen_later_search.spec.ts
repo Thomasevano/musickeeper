@@ -1,3 +1,5 @@
+import { mock } from 'node:test'
+import { musicbrainzApi } from '#infrastructure/adapters/musicbrainz/musicbrainz_client.js'
 import app from '@adonisjs/core/services/app'
 import { SearchPort } from '#application/ports/search.port.js'
 import { test } from '@japa/runner'
@@ -123,6 +125,51 @@ test.group('Listen later search', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  test('keeps individual album editions and their group IDs on cold and cached searches', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const album = {
+      'title': 'Discovery',
+      'date': '2001',
+      'artist-credit': [{ artist: { name: 'Daft Punk' } }],
+    }
+    const releases = [
+      { ...album, 'id': 'first', 'release-group': { id: 'group-a' } },
+      { ...album, 'id': 'second', 'release-group': { id: 'group-b' } },
+      { ...album, 'id': 'reissue', 'release-group': { id: 'group-a' } },
+      { ...album, id: 'unknown-1' },
+      { ...album, id: 'unknown-2' },
+    ]
+    const search = mock.method(musicbrainzApi, 'search', async () => ({ releases }))
+    cleanup(() => search.mock.restore())
+    const query = { q: 'Discovery', type: 'album', artist: 'Daft Punk' }
+    for (let i = 0; i < 2; i++) {
+      const response = await client.get('/library/listen-later').qs(query)
+      response.assertStatus(200)
+      assert.deepEqual(
+        response
+          .body()
+          .serializedItems.map((item: { id: string; releaseGroupId?: string }) => [
+            item.id,
+            item.releaseGroupId,
+          ]),
+        [
+          ['first', 'group-a'],
+          ['second', 'group-b'],
+          ['reissue', 'group-a'],
+          ['unknown-1', undefined],
+          ['unknown-2', undefined],
+        ]
+      )
+    }
+    assert.deepEqual(
+      search.mock.calls.map((call) => call.arguments),
+      [['release', { query: 'release:"Discovery" AND artist:"Daft Punk"', limit: 10 }]]
+    )
   })
 
   for (const field of ['q', 'artist', 'artists[]'] as const) {

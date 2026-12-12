@@ -1,8 +1,63 @@
 import { expect, test } from '@playwright/test'
 import { DB_CONFIG } from '../../src/infrastructure/storage/listen_later_storage.js'
-import { resultOptions, searchResultsRoute } from './fixtures.js'
+import { resultOptions, savedItems, searchResultsRoute } from './fixtures.js'
 
 test.use({ serviceWorkers: 'block' })
+
+test('album search groups editions and saves the first release with its links', async ({
+  page,
+}) => {
+  const releases = [
+    ['1', 'group-a', '2001'],
+    ['2', 'group-b', '2001'],
+    ['3', 'group-a', '2014'],
+    ['4', undefined, '2002'],
+    ['5', undefined, '2003'],
+  ].map(([suffix, releaseGroupId, releaseDate]) => ({
+    id: `00000000-0000-4000-8000-00000000000${suffix}`,
+    title: 'Discovery',
+    artists: ['Daft Punk'],
+    itemType: 'album',
+    releaseGroupId,
+    releaseDate,
+  }))
+  const link = {
+    platform: 'spotify',
+    label: 'Spotify',
+    category: 'stream',
+    url: 'https://open.spotify.com/album/representative',
+  }
+  await page.route('**/library/listen-later?**', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const matches =
+      query.get('type') === 'album' &&
+      query.get('q') === 'Discovery' &&
+      query.get('artist') === 'Daft Punk'
+    return route.fulfill({ json: { serializedItems: matches ? releases : [] } })
+  })
+  const linksEndpoint = '**/api/links?*'
+  await page.route(linksEndpoint, (route) => route.fulfill({ json: { externalLinks: [link] } }))
+  await page.goto('/library/listen-later')
+  await page.getByLabel('Type:', { exact: true }).selectOption('album')
+  await page.getByLabel('Song or album title').fill('Discovery')
+  await page.getByLabel('Artist name').fill('Daft Punk')
+
+  const options = resultOptions(page)
+  await expect(options).toHaveCount(4)
+  await expect(page.getByText('4 albums', { exact: true })).toBeVisible()
+  await expect(options).toContainText(['2001', '2001', '2002', '2003'])
+  const lookup = page.waitForRequest(linksEndpoint)
+  await options.first().click()
+  const request = await lookup
+  const params = new URL(request.url()).searchParams
+  expect(params.get('mbid')).toBe(releases[0].id)
+  expect(params.get('type')).toBe('album')
+  const row = page.getByRole('row').filter({ hasText: 'Discovery' })
+  await expect(row.getByRole('link', { name: link.label })).toHaveAttribute('href', link.url)
+  await page.reload()
+  await expect(row.getByRole('link', { name: link.label })).toHaveAttribute('href', link.url)
+  expect(await savedItems(page)).toMatchObject([{ musicBrainzId: releases[0].id }])
+})
 
 test('an earlier search save cannot replace links after removing and saving the same result again', async ({
   page,
