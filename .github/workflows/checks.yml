@@ -1,0 +1,46 @@
+name: Required checks
+
+on:
+  push:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  pull_request:
+
+jobs:
+  changes:
+    name: Select required checks
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.diff.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        if: github.event_name == 'pull_request'
+        run: |
+          # Compare the PR merge commit to its base parent. Count both sides of renames.
+          if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude,glob)**/*.md'; then
+            echo 'mode=skip' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            [ "$status" -eq 1 ] || exit "$status"
+            echo 'mode=run' >> "$GITHUB_OUTPUT"
+          fi
+
+  lint:
+    needs: changes
+    if: ${{ always() }}
+    uses: ./.github/workflows/lint.yml
+    with:
+      mode: ${{ needs.changes.result != 'success' && 'error' || github.event_name == 'push' && 'run' || needs.changes.outputs.mode || 'error' }}
+
+  tests:
+    needs: changes
+    if: ${{ always() }}
+    uses: ./.github/workflows/tests.yml
+    with:
+      mode: ${{ needs.changes.result != 'success' && 'error' || github.event_name == 'push' && 'run' || needs.changes.outputs.mode || 'error' }}
