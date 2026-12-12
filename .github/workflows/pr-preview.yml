@@ -9,13 +9,6 @@ name: PR preview
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
-    # NOTE: GitHub computes this against the whole base...head diff of the
-    # pull request, not just the latest push. Once a PR has touched a
-    # non-doc file, a later doc-only commit on that same PR still triggers
-    # this workflow. Only a PR whose entire diff is docs still skips it.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
 
 env:
   REGISTRY: ghcr.io
@@ -26,9 +19,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Preview selection
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      preview: ${{ steps.diff.outputs.preview }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          # NUL delimiters preserve filenames. Do not pipe git into the loop:
+          # a failed diff must fail this job, not look like an empty diff.
+          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/preview-paths"
+          preview=false
+          e2e=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              docs/*|*.md|.github/workflows/checks.yml|.github/workflows/tests.yml|.github/workflows/lint.yml|tests/unit/*|tests/functional/*) ;;
+              tests/e2e/pwa_precache.spec.ts) preview=true; e2e=true ;;
+              tests/e2e/*.spec.ts) e2e=true ;;
+              *) preview=true; e2e=true ;;
+            esac
+          done < "$RUNNER_TEMP/preview-paths"
+          printf 'preview=%s\ne2e=%s\n' "$preview" "$e2e" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build preview image
-    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: needs.changes.outputs.preview == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -211,8 +238,9 @@ jobs:
           fi
 
   e2e:
-    name: End-to-end on runner
-    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    name: Local browser tests
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -280,7 +308,7 @@ jobs:
           retention-days: 7
 
   smoke:
-    name: Smoke test deployed preview
+    name: Preview smoke tests
     needs: deploy
     runs-on: ubuntu-26.04
     permissions:
