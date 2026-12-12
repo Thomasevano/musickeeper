@@ -1,20 +1,22 @@
 name: Tests
 
 on:
-  push:
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
 
 jobs:
-  api-tests:
+  tests:
+    name: Unit & functional tests
+    if: inputs.mode != 'skip'
     runs-on: ubuntu-latest
-
     steps:
+      - name: Require successful classification
+        if: inputs.mode != 'run'
+        run: exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
 
