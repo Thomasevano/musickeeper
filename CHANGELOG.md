@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/Thomasevano/musickeeper/compare/v0.11.0...v0.11.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* remove browser Promise.withResolvers dependency ([71738fe](https://github.com/Thomasevano/musickeeper/commit/71738fe8171725858d83451e6b351c9dc7cdd112)), closes [#112](https://github.com/Thomasevano/musickeeper/issues/112)
+
 ## [0.11.0](https://github.com/Thomasevano/musickeeper/compare/v0.10.0...v0.11.0) (2026-12-02)
 
 
