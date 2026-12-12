@@ -1,8 +1,9 @@
 name: PR preview
 
 # Runs the end-to-end suite on a runner-local production build while building
-# and deploying the preview image. Smoke tests check the deployed preview,
-# which is destroyed when the pull request closes.
+# and deploying the preview image. The deployed preview runs smoke tests and
+# a user journey, or the full hosted suite for deployment-sensitive changes.
+# The preview is destroyed when the pull request closes.
 #
 # Setup is documented in docs/pr-previews.md.
 
@@ -334,6 +335,7 @@ jobs:
           done
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # Git needs the PR's merge base for the hosted test selection.
           persist-credentials: false
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -346,8 +348,32 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Verify deployed worker and assets
-        run: pnpm run test:e2e tests/e2e/pwa_precache.spec.ts --trace retain-on-failure
+      - name: Run Playwright on the deployed preview
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          specs=()
+          # Treat lockfile and manifest changes conservatively: both feed the Docker build.
+          if git -c safe.directory="$GITHUB_WORKSPACE" diff --quiet "$BASE_SHA...$HEAD_SHA" -- \
+            Dockerfile .dockerignore Dockerfile.dockerignore docker-compose.yml \
+            .github/workflows/pr-preview.yml .github/workflows/build.yml \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .nvmrc .env.example \
+            ace.js adonisrc.ts tsconfig.json inertia/tsconfig.json \
+            vite.config.ts svelte.config.js tailwind.config.ts \
+            bin/server.ts src/infrastructure/env.ts src/infrastructure/config/ \
+            src/infrastructure/providers/ src/infrastructure/http/routes.ts \
+            src/infrastructure/http/kernel.ts src/infrastructure/http/middleware/ \
+            src/infrastructure/http/exception_handler.ts; then
+            echo 'Hosted Playwright: smoke tests and preview journey'
+            specs=(tests/e2e/pwa_precache.spec.ts tests/e2e/preview_journey.spec.ts)
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo 'Hosted Playwright: full suite'
+          fi
+          pnpm run test:e2e "${specs[@]}" --grep-invert '@test-only-route|@library-rollback' --trace retain-on-failure
       - name: Upload Playwright failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v7

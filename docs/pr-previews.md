@@ -18,12 +18,14 @@ For every eligible pull request, GitHub Actions now:
 4. Waits for Coolify to finish the deployment.
 5. Waits for the preview URL to answer HTTP 200.
 6. Comments the preview URL and image tag on the pull request.
-7. Checks public HTTPS routes and runs Playwright smoke tests against the deployed worker and assets.
+7. Checks public HTTPS routes, the deployed worker and assets, and an online save to the Listen Later List.
 8. Deletes the Coolify preview when the pull request closes or merges.
 
 The full Playwright suite runs on a local production build on a separate runner.
 It starts in parallel with the image build and does not wait for the deployment.
-The hosted smoke tests check the actual production image behind the preview proxy.
+The hosted tests check the actual production image behind the preview proxy.
+For PRs that change how the app is built, configured, or served, the hosted
+job also runs the rest of the browser tests that can target a deployed image.
 
 ## Architecture
 
@@ -35,7 +37,7 @@ graph LR
   D --> E[Poll deployment status]
   E --> F[Wait for preview HTTPS 200]
   F --> H[Comment URL on PR]
-  H --> G[Smoke test deployed preview]
+  H --> G[Run browser tests on the deployed preview]
   A --> K[Playwright against runner-local production build]
   I[PR closed / merged] --> J[DELETE Coolify preview]
 ```
@@ -69,6 +71,8 @@ The workflow:
   on a runner-local production build in parallel with build and deployment.
 - After deployment, checks public HTTPS route responses, confirms the test-only
   route is absent, and tests service-worker precaching and offline startup.
+- Exercises an online save through the preview: open Listen Later from Home,
+  submit a Source URL to the real metadata API, save the item, and reload.
 - Updates one marked preview comment instead of creating a comment for every
   push.
 - Deletes the preview through Coolify's API when the PR closes.
@@ -95,8 +99,18 @@ Playwright supports two targets:
 - With `PLAYWRIGHT_BASE_URL`, it runs against the deployed Coolify preview.
 
 The local job runs the rollback test against two local builds, then runs the
-remaining tests against the current production build. The hosted job runs only
-`tests/e2e/pwa_precache.spec.ts`, which also runs in the local suite.
+remaining local tests against the current production build. On every eligible
+PR, the hosted job runs `tests/e2e/pwa_precache.spec.ts` and
+`tests/e2e/preview_journey.spec.ts`. The latter calls `/api/platform-metadata`
+through the preview proxy. The server fetches album metadata from Apple Music.
+An Apple Music outage or a removed album can fail this check even when
+MusicKeeper has not changed.
+
+For changes to deployment inputs (for example the Dockerfile, lockfile, server
+configuration, or routes), the hosted job runs the broader suite instead of
+running those two files twice. The workflow checks the whole PR diff. The rollback test and the deliberate
+500-page tests stay on the runner; they require a second build or a route that
+must not exist on the preview.
 
 ### `docs/pr-previews.md`
 
@@ -300,8 +314,10 @@ When debugging, distinguish these states:
 1. **Build failed**: GitHub could not create or push the image.
 2. **Deployment failed**: Coolify rejected the request or the container failed.
 3. **Deployment finished but HTTP failed**: DNS, TLS, port, or proxy routing.
-4. **HTTP passed but hosted smoke failed**: check public routes, deployed assets,
-   and service-worker behavior.
+4. **HTTP passed but a hosted test failed**: open the Playwright trace. For a
+   failed save, check the response to `POST /api/platform-metadata` before
+   investigating browser storage. For an offline failure, check the deployed
+   assets and service worker.
 5. **Runner-local E2E failed**: check the production build and test diagnostics
    independently of deployment.
 
