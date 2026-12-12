@@ -1,352 +1,195 @@
 <script lang="ts">
+  import { tick } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
+  import { Select } from '$lib/components/ui/select/index.js'
   import * as Alert from '$lib/components/ui/alert/index.js'
   import * as Dialog from '$lib/components/ui/dialog/index.js'
-  import { controlHeights } from '$lib/components/ui/control_heights.js'
-  import { Select } from '$lib/components/ui/select/index.js'
-  import { Separator } from '$lib/components/ui/separator/index.js'
-  import { Link2, Search, TriangleAlert, WifiOff } from '@lucide/svelte'
-  import { Debounced } from 'runed'
+  import * as Sheet from '$lib/components/ui/sheet/index.js'
+  import { CornerDownLeft, Link2, Plus, Search, TriangleAlert, WifiOff } from '@lucide/svelte'
   import ConfirmMusicDialog from '~/components/ConfirmMusicDialog.svelte'
+  import ListenLaterAddSheet from '~/components/ListenLaterAddSheet.svelte'
   import ListenLaterListTable from '~/components/ListenLaterListTable.svelte'
-  import TrackItem from '~/components/trackItem.svelte'
+  import ListenLaterSearch from '~/components/ListenLaterSearch.svelte'
   import Button from '~/lib/components/ui/button/button.svelte'
   import Input from '~/lib/components/ui/input/input.svelte'
   import { createListManager } from '~/lib/list_manager.svelte'
   import { LinkPaste } from '~/lib/use_link_paste.svelte'
-  import { appFetch } from '~/lib/app_update.svelte'
   import { registerUnsavedWork } from '~/lib/reload_guard'
-  import { type ListenLaterItem, type MusicItem, musicItemName } from '../../src/domain/music_item'
+  import { type ListenLaterItem, musicItemName } from '../../src/domain/music_item'
   import { library } from '~/lib/listen_later.svelte'
   import LibraryLayout from '../layouts/libraryLayout.svelte'
 
-  let {
-    serializedItems = [],
-    title,
-  }: { serializedItems?: MusicItem[]; title: string } = $props()
-  let searchTerm = $state('')
-  let artistName = $state('')
-  let searchType = $state('track')
+  let { title }: { title: string } = $props()
   const list = createListManager()
-  let isSearching = $state(false)
-  let isOffline = $state(typeof navigator !== 'undefined' ? !navigator.onLine : false)
-  const searchReadOnly = $derived(library.access === 'outdated')
-  const searchDisabled = $derived(!searchReadOnly && (isOffline || !list.ready))
-
-  // Listen for online/offline events
-  $effect(() => {
-    const handleOnline = () => (isOffline = false)
-    const handleOffline = () => (isOffline = true)
-
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-    }
-  })
-
   const paste = new LinkPaste(list)
+  const mobile = new MediaQuery('(width < 48rem)')
+  let firstAdd = $state(false)
+  let recovering = $state(false)
+  const inlineAdd = $derived(firstAdd || recovering || (library.access === 'outdated' && !list.items.length))
+  let sheetOpen = $state(false)
+  let addMusicButton = $state<HTMLButtonElement | null>(null)
+  let revealing = false
   let listTable = $state<ReturnType<typeof ListenLaterListTable>>()
+  let listHeading = $state<HTMLHeadingElement>()
   let deleteTarget = $state<ListenLaterItem | null>(null)
   const deleteTargetName = $derived(deleteTarget ? musicItemName(deleteTarget) : '')
 
-  let focusedResultIndex = $state<number>(-1)
-  let resultsListEl = $state<HTMLUListElement | null>(null)
-  let titleInputEl = $state<HTMLInputElement | null>(null)
+  let addMethod = $state<'paste' | 'search'>('paste')
+  let draft = $state({ title: '', artist: '', type: 'track', origin: 'search-title' })
+  let search = $state<ReturnType<typeof ListenLaterSearch>>()
+  let searchGroup = $state<HTMLDivElement>()
+  let isOffline = $state(typeof navigator !== 'undefined' ? !navigator.onLine : false)
 
-  $effect(() => registerUnsavedWork(() =>
-    !!(searchTerm || artistName || paste.hasUnsavedWork)
-  ))
-
-  const debouncedSearch = new Debounced(() => searchTerm, 300)
-  const debouncedArtist = new Debounced(() => artistName, 300)
-  const searchInputClasses = [
-    'placeholder:text-muted-foreground flex w-full rounded-md bg-transparent py-3 text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50',
-    controlHeights.default,
-  ].join(' ')
-
-  const minLiveSearchLength = 2
-  const hasSearchTerm = $derived(debouncedSearch.current.trim().length >= minLiveSearchLength)
-  const hasArtist = $derived(debouncedArtist.current.trim().length >= minLiveSearchLength)
-  const isAboveThreshold = $derived(
-    searchTerm.trim().length >= minLiveSearchLength || artistName.trim().length >= minLiveSearchLength
-  )
-
-  let searchAbortController: AbortController | null = null
-
-  async function handleSearch() {
-    searchAbortController?.abort()
-    const controller = new AbortController()
-    searchAbortController = controller
-    isSearching = true
-    focusedResultIndex = -1
-    try {
-      const params = new URLSearchParams({
-        type: searchType,
-      })
-
-      if (debouncedSearch.current.trim()) {
-        params.set('q', debouncedSearch.current.trim())
-      }
-
-      if (debouncedArtist.current.trim()) {
-        params.set('artist', debouncedArtist.current.trim())
-      }
-
-      const response = await appFetch(`/library/listen-later?${params.toString()}`, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      })
-      if (!response.ok) throw new Error('Search failed')
-      const data = await response.json()
-      if (controller.signal.aborted || searchAbortController !== controller) return
-      serializedItems = data.serializedItems
-    } catch (error) {
-      if ((error as Error).name === 'AbortError') return
-      console.error('Error fetching data from music provider:', error)
-    } finally {
-      if (!controller.signal.aborted) {
-        isSearching = false
-      }
-    }
-  }
-
-  function handleInputKeydown(e: KeyboardEvent) {
-    if (!resultsListEl) return
-    const items = Array.from(resultsListEl.querySelectorAll<HTMLElement>('[role="option"]'))
-    if (!items.length) return
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      focusedResultIndex = 0
-      items[0]?.focus()
-    }
-  }
-
-  function handleListKeydown(e: KeyboardEvent) {
-    if (!resultsListEl) return
-    const items = Array.from(resultsListEl.querySelectorAll<HTMLElement>('[role="option"]'))
-    const count = items.length
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      focusedResultIndex = Math.min(focusedResultIndex + 1, count - 1)
-      items[focusedResultIndex]?.focus()
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      if (focusedResultIndex <= 0) {
-        focusedResultIndex = -1
-        titleInputEl?.focus()
-      } else {
-        focusedResultIndex -= 1
-        items[focusedResultIndex]?.focus()
-      }
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      focusedResultIndex = -1
-      titleInputEl?.focus()
-    }
-  }
+  $effect(() => { void list.load() })
 
   $effect(() => {
-    if (list.ready && (hasSearchTerm || hasArtist)) {
-      handleSearch()
-    } else {
-      searchAbortController?.abort()
-      searchAbortController = null
-      isSearching = false
-      serializedItems = []
+    if (!mobile.current) sheetOpen = false
+    if (mobile.current && list.ready && !list.items.length) firstAdd = true
+    if (mobile.current && library.access === 'blocked') recovering = true
+  })
+
+  $effect(() => registerUnsavedWork(() => !!(draft.title || draft.artist || paste.hasUnsavedWork)))
+
+  function closeAdd() {
+    firstAdd = false
+    recovering = false
+    if (sheetOpen) {
+      revealing = true
+      sheetOpen = false
     }
-    return () => searchAbortController?.abort()
-  })
+  }
 
-  $effect(() => {
-    void list.load()
-  })
+  async function revealSaved(id: string) {
+    closeAdd()
+    await tick()
+    return listTable?.revealItem(id)
+  }
 
-  const types = [
-    { value: 'track', label: 'Tracks' },
-    { value: 'album', label: 'Albums' },
-  ]
-
+  async function viewSaved(item: ListenLaterItem) {
+    const target = await revealSaved(item.id)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'center' })
+  }
 </script>
 
-<LibraryLayout data={list.items} {title}>
-  <div class="mx-auto w-full max-w-screen-2xl px-4 py-6 md:px-12 lg:px-16">
-    {#if isOffline}
-      <Alert.Root variant="info" class="mb-4">
-        <WifiOff />
-        <Alert.Title>You're currently offline</Alert.Title>
-        <Alert.Description>
-          Search is disabled until you reconnect.
-        </Alert.Description>
-      </Alert.Root>
-    {/if}
-    <div class="flex flex-col justify-between md:flex-row">
-      <div class="flex flex-row">
-        <div class="mb-4 space-y-2 md:mb-0">
-          <h2 class="text-2xl font-semibold">Listen Later</h2>
-          <p class="text-muted-foreground text-sm">
-            Tracks and albums you want to listen to.
-          </p>
-        </div>
-      </div>
-    </div>
-    <Separator class="my-4" />
+<svelte:window
+  ononline={() => (isOffline = false)}
+  onoffline={() => (isOffline = true)}
+/>
 
-    <!-- Paste Link Section -->
-    <div class="mb-6">
-      <h3 class="text-lg font-medium mb-2">Add from Link</h3>
-      <div class="flex flex-col gap-2 sm:flex-row">
-        <label for="link-url" class="sr-only">Music link URL</label>
-        <Input
-          id="link-url"
-          type="url"
-          bind:value={paste.url}
-          placeholder="Paste a link from Spotify, YouTube, Apple Music, or SoundCloud..."
-          class="flex-1"
-          readonly={paste.loading}
-          aria-describedby={paste.inputError ? 'link-url-error' : undefined}
-          aria-invalid={paste.inputError ? 'true' : undefined}
-        />
+{#snippet addForm()}
+  <div bind:this={searchGroup} class="min-w-0 space-y-3">
+    <div class="flex flex-col gap-3 md:flex-row md:items-center md:gap-10">
+      <div role="group" aria-label="Add method" class="flex rounded-md bg-muted p-0.5 md:w-fit">
         <Button
-          class="w-full sm:w-auto aria-disabled:opacity-50"
-          onclick={paste.start}
-          disabled={!paste.url.trim() || list.status !== 'loaded'}
-          aria-disabled={library.access === 'outdated' || undefined}
-          aria-busy={paste.loading}
+          variant="ghost"
+          aria-pressed={addMethod === 'paste'}
+          class="shrink-0 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+          onclick={() => (addMethod = 'paste')}
         >
-          <Link2 class="mr-2 h-4 w-4" aria-hidden="true" />
-          {paste.loading ? 'Processing...' : 'Add'}
+          <Link2 class="hidden md:block" aria-hidden="true" /> Paste link
+        </Button>
+        <Button
+          variant="ghost"
+          aria-pressed={addMethod === 'search'}
+          class="min-w-0 flex-1 whitespace-normal text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+          onclick={() => (addMethod = 'search')}
+        >
+          <Search class="hidden md:block" aria-hidden="true" /> Search title or artist
         </Button>
       </div>
-      {#if paste.inputError}
-        <p id="link-url-error" class="text-destructive text-sm mt-2" role="alert">{paste.inputError}</p>
-      {/if}
-    </div>
-
-    <Separator class="my-4" />
-
-    <div class="mb-2 flex items-center gap-4" class:opacity-50={isOffline}>
-      <label for="search-type" class="text-sm font-medium">Type:</label>
-      <Select
-        id="search-type"
-        class="w-full sm:w-[180px]"
-        bind:value={searchType}
-        disabled={isOffline || !list.ready}
-      >
-        {#each types as type (type.value)}
-          <option value={type.value}>{type.label}</option>
-        {/each}
-      </Select>
-    </div>
-
-    <div class="rounded-lg border shadow-md" class:opacity-50={isOffline}>
-      <div class="flex w-full flex-col gap-0 border-b sm:flex-row">
-        <div class="flex min-w-0 flex-1 items-center gap-2 p-3 sm:h-12 sm:py-1.5">
-          <Search class="size-4 shrink-0 opacity-50" aria-hidden="true" />
-          <label for="search-title" class="sr-only">Song or album title</label>
-          <input
-            id="search-title"
-            bind:this={titleInputEl}
-            bind:value={searchTerm}
-            placeholder={isOffline ? 'Search disabled while offline' : 'Search a song or album title...'}
-            disabled={searchDisabled}
-            readonly={searchReadOnly}
-            role="combobox"
-            aria-expanded={list.ready && !!(hasSearchTerm || hasArtist) && serializedItems.length > 0}
-            aria-controls="search-results-list"
-            aria-autocomplete="list"
-            aria-describedby="search-hint"
-            onkeydown={handleInputKeydown}
-            class={searchInputClasses}
-          />
-        </div>
-
-        <div class="flex min-w-0 flex-1 items-center gap-2 border-t p-3 sm:h-12 sm:border-l sm:border-t-0 sm:py-1.5">
-          <label for="search-artist" class="sr-only">Artist name</label>
-          <input
-            id="search-artist"
-            bind:value={artistName}
-            placeholder={isOffline ? 'Search disabled while offline' : 'Artist name (optional)...'}
-            disabled={searchDisabled}
-            readonly={searchReadOnly}
-            aria-describedby="search-hint"
-            onkeydown={handleInputKeydown}
-            class={searchInputClasses}
-          />
-        </div>
-
-        <!-- The options carry tabindex="-1" until focused, so Tab never reaches them.
-             Nothing on screen says which key does. -->
-        <p id="search-hint" class="sr-only">
-          {#if searchReadOnly}
-            Reload to search again. You can still copy your search text.
-          {:else}
-            Results appear after at least two characters in either field. Press the down arrow key to reach them.
-          {/if}
-        </p>
-
-        <!-- Described, not labelled: the option is named by the four lines it
-             prints, and the consequence of Enter belongs after that name. Both
-             sit here once - every option points at whichever one fits its state. -->
-        <p id="result-add-hint" class="sr-only">Press Enter to add it to your list.</p>
-        <p id="result-remove-hint" class="sr-only">
-          In your list already. Press Enter to remove it.
-        </p>
-      </div>
-
-      {#if list.ready && (isAboveThreshold || isSearching)}
-        <!-- Named so the a11y suite can park `scrollable-region-focusable` on
-             this node alone: its options leave the tab order by design, which
-             is not true of any other scroll region in the app. -->
-        <div
-          id="search-results-scroll"
-          class="max-h-[300px] overflow-y-auto overflow-x-hidden scroll-py-1"
-        >
-          {#if isSearching || (isAboveThreshold && !serializedItems.length && !hasSearchTerm && !hasArtist)}
-            <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-              {searchType === 'track' ? 'Tracks' : 'Albums'}
-            </div>
-            <ul
-              role="listbox"
-              aria-label={searchType === 'track' ? 'Tracks' : 'Albums'}
-              aria-busy="true"
-            >
-              <TrackItem loading={true} type={searchType} />
-            </ul>
-          {:else if serializedItems && serializedItems.length > 0}
-            <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-              {searchType === 'track' ? 'Tracks' : 'Albums'}
-            </div>
-            <ul
-              id="search-results-list"
-              role="listbox"
-              aria-label={searchType === 'track' ? 'Tracks' : 'Albums'}
-              bind:this={resultsListEl}
-              onkeydown={handleListKeydown}
-            >
-              {#each serializedItems as item, i (item.id)}
-                <TrackItem
-                  {item}
-                  type={searchType}
-                  focused={i === focusedResultIndex}
-                />
-              {/each}
-            </ul>
-          {:else}
-            <p class="text-muted-foreground py-6 text-center text-sm">
-              No results found for your search.
-            </p>
-          {/if}
+      {#if addMethod === 'search'}
+        <div class="flex items-center gap-3">
+          <label for="search-type" class="text-sm font-medium">Type</label>
+          <Select id="search-type" bind:value={draft.type} onchange={() => search?.showResults()} disabled={isOffline || !list.ready}>
+            <option value="track">Tracks</option>
+            <option value="album">Albums</option>
+          </Select>
         </div>
       {/if}
     </div>
+    {#if addMethod === 'search'}
+      <ListenLaterSearch bind:this={search} bind:draft {searchGroup} {isOffline} mobile={mobile.current} onView={viewSaved} />
+    {:else}
+      <form novalidate onsubmit={(event) => { event.preventDefault(); void paste.start() }}>
+        <label for="link-url" class="mb-1.5 block text-sm font-medium">Music link URL</label>
+        <div class="flex flex-col gap-3 md:flex-row">
+          <Input
+            id="link-url"
+            type="url"
+            autocomplete="off"
+            bind:value={paste.url}
+            placeholder="Paste a link from Spotify, YouTube, Apple Music, or SoundCloud…"
+            class="h-11 min-w-0 md:flex-1 md:text-base"
+            readonly={paste.loading}
+            aria-describedby={paste.inputError ? 'link-url-error' : undefined}
+            aria-invalid={paste.inputError ? 'true' : undefined}
+          />
+          <Button
+            type="submit"
+            class="h-11 md:min-w-40 aria-disabled:opacity-50"
+            disabled={!paste.url.trim() || list.status !== 'loaded'}
+            aria-disabled={library.access === 'outdated' || undefined}
+            aria-busy={paste.loading}
+          >
+            {paste.loading ? 'Processing…' : 'Review link'} <CornerDownLeft aria-hidden="true" />
+          </Button>
+        </div>
+        {#if paste.inputError}
+          <p id="link-url-error" class="mt-2 text-sm text-destructive" role="alert">{paste.inputError}</p>
+        {/if}
+      </form>
+    {/if}
+  </div>
+{/snippet}
 
-    <Separator class="my-6" />
+{#snippet offlineNotice()}
+  <Alert.Root variant="info" class="mb-4">
+    <WifiOff />
+    <Alert.Title>You're currently offline</Alert.Title>
+    <Alert.Description>{library.access === 'outdated' ? 'Reconnect, then reload this tab to search again.' : 'Search is disabled until you reconnect.'}</Alert.Description>
+  </Alert.Root>
+{/snippet}
 
-    <div>
+<LibraryLayout data={list.items} {title}>
+  <div class="mx-auto w-full max-w-screen-2xl px-5 py-7 md:px-10 md:py-10">
+    <h1 class="mb-5 text-2xl font-semibold md:mb-6 md:text-[2rem]">Listen Later</h1>
+    {#if isOffline && !sheetOpen}
+      {@render offlineNotice()}
+    {/if}
+    {#if !mobile.current || inlineAdd}
+      {#if mobile.current && firstAdd}
+        <p class="mb-4 text-sm text-muted-foreground">Your list is stored in this browser.</p>
+      {/if}
+      {@render addForm()}
+      {#if mobile.current && list.items.length}
+        <Button variant="outline" class="mt-4 w-full" onclick={async () => {
+          closeAdd()
+          await tick()
+          listHeading?.focus()
+        }}>Back to list</Button>
+      {/if}
+    {:else if list.items.length}
+      <Sheet.Root bind:open={sheetOpen}>
+        <Sheet.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} bind:ref={addMusicButton} class="mb-3 w-full"><Plus aria-hidden="true" /> Add music</Button>
+          {/snippet}
+        </Sheet.Trigger>
+        <ListenLaterAddSheet open={sheetOpen} onEscapeKeydown={(event) => search?.dismissResults(event)} onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          if (!revealing) addMusicButton?.focus()
+          revealing = false
+        }}>
+          {#if sheetOpen}
+            {#if isOffline}{@render offlineNotice()}{/if}
+            {@render addForm()}
+          {/if}
+        </ListenLaterAddSheet>
+      </Sheet.Root>
+    {/if}
+
+    <div class="md:mt-9" class:hidden={mobile.current && inlineAdd && list.ready}>
       {#if library.access === 'blocked'}
         <Alert.Root variant="warning">
           <TriangleAlert aria-hidden="true" />
@@ -358,7 +201,7 @@
         </Alert.Root>
       {/if}
       {#if list.items.length > 0}
-        <h2 id="listen-later-list-heading" tabindex="-1" class="mb-4 text-xl font-semibold">Listen Later List</h2>
+        <h2 bind:this={listHeading} tabindex="-1" class="sr-only focus:not-sr-only">Listen Later List</h2>
         <ListenLaterListTable
           bind:this={listTable}
           items={list.items}
@@ -366,16 +209,16 @@
           onToggleListen={list.toggleListened}
         />
       {:else if list.ready}
-        <div class="flex flex-col items-center justify-center gap-4 h-64">
-          <p class="text-muted-foreground text-sm text-pretty text-center">
+        <div class="flex h-64 items-center justify-center">
+          <p class="text-pretty text-center text-sm text-muted-foreground">
             Add your first item by searching above or pasting a link from Spotify, YouTube, Apple
             Music, or SoundCloud.
           </p>
         </div>
       {:else if list.status === 'loading' && library.access !== 'blocked'}
-        <p class="text-muted-foreground text-sm" role="status">Loading your list…</p>
+        <p class="text-sm text-muted-foreground" role="status">Loading your list…</p>
       {:else if list.status === 'failed'}
-        <p class="text-muted-foreground text-sm">Reload this page to try loading your list again.</p>
+        <p class="text-sm text-muted-foreground">Reload this page to try loading your list again.</p>
       {/if}
     </div>
   </div>
@@ -388,9 +231,16 @@
   musicItem={paste.item}
   isSaving={paste.saving}
   listenLaterItems={list.items}
-  onConfirm={paste.confirm}
+  onConfirm={async (item, mbid) => {
+    await paste.confirm(item, mbid)
+    if (mobile.current && !paste.open) {
+      closeAdd()
+      await tick()
+      listHeading?.focus()
+    }
+  }}
   onCancel={paste.cancel}
-  onViewExisting={async (id) => listTable?.revealItem(id)}
+  onViewExisting={revealSaved}
   onRetry={paste.fetchMetadata}
 />
 

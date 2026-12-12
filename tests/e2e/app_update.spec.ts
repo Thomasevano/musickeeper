@@ -6,6 +6,9 @@ import {
   listenLaterSeed,
   mockMetadataResponse,
   mockMetadataRoute,
+  openSearch,
+  resultActions,
+  searchResults,
   searchResultsRoute,
   seedListenLaterItems,
   SPOTIFY_URL,
@@ -54,19 +57,20 @@ for (const width of [390, 1280]) {
     await expect(page.getByText('Add your first item by searching above')).toHaveCount(0)
 
     const url = page.getByRole('textbox', { name: 'Music link URL' })
-    const add = page.getByRole('button', { name: 'Add', exact: true })
+    const add = page.getByRole('button', { name: 'Review link', exact: true })
     await url.fill(SPOTIFY_URL)
     await expect(add).toBeDisabled()
     const before = await url.boundingBox()
     await oldTab.close()
-    await expect(
-      page.getByRole(width === 390 ? 'article' : 'row').filter({ hasText: 'Discovery' })
-    ).toBeVisible()
     await expect(notice).toHaveCount(0)
     await expect(add).toBeEnabled()
     await expect(url).toHaveValue(SPOTIFY_URL)
     await expect(url).toBeFocused()
     expect(await url.boundingBox()).toEqual(before)
+    if (width === 390) await page.getByRole('button', { name: 'Back to list' }).click()
+    await expect(
+      page.getByRole(width === 390 ? 'article' : 'row').filter({ hasText: 'Discovery' })
+    ).toBeVisible()
   })
 
   for (const label of ['Song or album title', 'Artist name']) {
@@ -74,10 +78,11 @@ for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 })
       await searchResultsRoute(page, [{ id: 'one', title: 'One', artists: ['U2'] }])
       await page.goto('/library/listen-later')
+      await openSearch(page)
       const field = page.getByLabel(label, { exact: true })
       const query = label === 'Artist name' ? 'U2' : 'One'
       await field.fill(query)
-      await expect(page.getByRole('listbox').getByRole('option')).toBeVisible()
+      await expect(resultActions(page)).toBeVisible()
 
       await upgradeFrom(await context.newPage())
       await expect(banner(page)).toBeVisible()
@@ -88,7 +93,7 @@ for (const width of [390, 1280]) {
       await page.keyboard.type('x')
       await expect(field).toBeFocused()
       await expect(field).toHaveValue(query)
-      await expect(page.getByRole('listbox')).toHaveCount(0)
+      await expect(searchResults(page)).toHaveCount(0)
     })
   }
 }
@@ -110,6 +115,27 @@ async function upgradeFrom(nextTab: Page) {
   )
 }
 
+test('an empty outdated tab keeps its draft accessible at phone width', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1320, height: 800 })
+  await page.goto('/library/listen-later')
+  await openSearch(page)
+  const artist = page.getByRole('textbox', { name: 'Artist name' })
+  await artist.fill('D')
+  await upgradeFrom(await context.newPage())
+  await expect(banner(page)).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(artist).toBeVisible()
+  await expect(artist).toHaveValue('D')
+  await expect(artist).not.toBeEditable()
+  await expect(artist).toHaveAccessibleDescription(/copy your search text/i)
+  await context.setOffline(true)
+  await expect(page.getByRole('alert')).toContainText('Reconnect, then reload this tab')
+  await expect(page.locator('#search-hint')).not.toHaveClass(/sr-only/)
+})
+
 test('an outdated tab keeps the draft, blocks writes and guards reload', async ({
   page,
   context,
@@ -118,7 +144,7 @@ test('an outdated tab keeps the draft, blocks writes and guards reload', async (
   await seedListenLaterItems(page, [listenLaterSeed({ id: 'saved', title: 'Discovery' })])
   await mockMetadataRoute(page)
   const url = page.getByRole('textbox', { name: 'Music link URL' })
-  const add = page.getByRole('button', { name: 'Add', exact: true })
+  const add = page.getByRole('button', { name: 'Review link', exact: true })
   await url.fill(SPOTIFY_URL)
   await add.click()
   const dialog = page.getByRole('dialog')
@@ -211,7 +237,8 @@ test('a frontend change during search offers reload without losing input or focu
       })
   )
   await page.goto('/library/listen-later')
-  const title = page.getByRole('combobox', { name: 'Song or album title' })
+  await openSearch(page)
+  const title = page.getByRole('textbox', { name: 'Song or album title' })
   await title.fill('Nightcall')
   await expect(reloadButton(page)).toBeVisible()
   await expect(title).toHaveValue('Nightcall')
@@ -247,7 +274,7 @@ test('metadata detection respects the open addition dialog', async ({ page }) =>
   )
   await page.goto('/library/listen-later')
   await page.getByRole('textbox', { name: 'Music link URL' }).fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
     mockMetadataResponse.musicItem.title
@@ -272,7 +299,7 @@ test('guarded reload waits for pasted item links without delaying Save', async (
   await page.goto('/library/listen-later')
   await detectUpdate(page)
   await page.getByRole('textbox', { name: 'Music link URL' }).fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Add to List' }).click()
   const item = page.getByRole('row').filter({ hasText: mockMetadataResponse.musicItem.title })
   await expect(item).toBeVisible()
@@ -304,7 +331,7 @@ test('guarded reload keeps the saved source when the External Links lookup stall
   await page.goto('/library/listen-later')
   await detectUpdate(page)
   await page.getByRole('textbox', { name: 'Music link URL' }).fill(SPOTIFY_URL)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'Review link', exact: true }).click()
   const lookup = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/links')
   await page.getByRole('button', { name: 'Add to List' }).click()
   await lookup

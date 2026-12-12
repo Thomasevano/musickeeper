@@ -8,22 +8,15 @@ import {
   listenLaterSeed,
   mockMetadataResponse,
   mockMetadataRoute,
-  resultOptions,
+  openSearch,
+  resultActions,
+  searchResults,
   searchResultsRoute,
   seedListenLaterItems,
   settleAnimations,
 } from './fixtures.js'
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']
-
-// A rule parked here owes an entry in docs/a11y.md saying why, and the node it
-// is parked on. Disabling a rule outright waves through every future instance
-// of it anywhere in the app, which is the opposite of what an allowlist is for.
-// The results popup is the only entry: see the arrow-key test in this file for
-// the journey axe cannot see.
-const PARKED_RULES: Record<string, string> = {
-  'scrollable-region-focusable': '#search-results-scroll',
-}
 
 // The acceptance bar is `serious`/`critical`. `moderate` and `minor` findings
 // are reported by axe but do not fail the suite: they are mostly best-practice
@@ -46,20 +39,17 @@ async function expectAccessible(page: Page, surface: string, scope?: string) {
   // contrast or the missing attribute.
   const blocking = violations
     .filter((violation) => BLOCKING_IMPACT[violation.impact ?? ''])
-    .flatMap((violation) => {
-      const parked = PARKED_RULES[violation.id]
-      return violation.nodes
-        .filter((node) => !parked || !node.target.join(' ').includes(parked))
-        .map(
-          (node) =>
-            `${violation.id} [${violation.impact}] ${node.target.join(' ')} :: ${[
-              ...node.any,
-              ...node.all,
-            ]
-              .map((check) => check.message)
-              .join('; ')}`
-        )
-    })
+    .flatMap((violation) =>
+      violation.nodes.map(
+        (node) =>
+          `${violation.id} [${violation.impact}] ${node.target.join(' ')} :: ${[
+            ...node.any,
+            ...node.all,
+          ]
+            .map((check) => check.message)
+            .join('; ')}`
+      )
+    )
 
   expect(blocking, `axe violations on ${surface}`).toEqual([])
 }
@@ -77,7 +67,7 @@ async function expectAccessibleDialog(page: Page, surface: string) {
   await expectAccessible(page, surface, '[role="dialog"]')
 }
 
-const addLinkButton = (page: Page) => page.getByRole('button', { name: 'Add', exact: true })
+const addLinkButton = (page: Page) => page.getByRole('button', { name: 'Review link', exact: true })
 
 async function openAddDialog(page: Page) {
   await page.getByPlaceholder('Paste a link from Spotify').fill(SPOTIFY_URL)
@@ -144,16 +134,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectAccessible(page, `listen later table (${colorScheme})`)
     })
 
-    test('search results, skeletons then options', async ({ page }) => {
+    test('search results, skeletons then actions', async ({ page }) => {
       const answerSearch = await heldRoute(
         page,
         (url) => url.pathname === '/library/listen-later' && url.searchParams.has('type')
       )
 
       await page.goto('/library/listen-later')
+      await openSearch(page)
       await page.getByLabel('Artist name', { exact: true }).fill('Rick Astley')
 
-      await expect(page.getByRole('listbox')).toBeVisible()
+      await expect(searchResults(page)).toBeVisible()
       await expectAccessible(page, `search skeletons (${colorScheme})`)
 
       answerSearch({
@@ -162,7 +153,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         body: JSON.stringify({ serializedItems: [mockMetadataResponse.musicItem] }),
       })
 
-      await expect(resultOptions(page)).toHaveCount(1)
+      await expect(resultActions(page)).toHaveCount(1)
       await expectAccessible(page, `search results (${colorScheme})`)
     })
 
@@ -235,7 +226,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Add to List' }).click()
 
       await expect(
-        page.getByText('"Never Gonna Give You Up" by Rick Astley added to your list')
+        page.getByText('Added Never Gonna Give You Up by Rick Astley to Listen Later.')
       ).toBeVisible()
       await expectAccessible(page, `toast (${colorScheme})`)
     })
@@ -265,6 +256,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Open navigation' }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
       await expectAccessibleDialog(page, `navigation sheet (mobile, ${colorScheme})`)
+    })
+
+    test('the mobile Add music sheet with search results', async ({ page }) => {
+      await searchResultsRoute(page, [{ id: 'result-one', coverArt: '/blank-album.svg' }])
+      await page.goto('/library/listen-later')
+      await seedListenLaterItems(page, [listenLaterSeed({ id: 'seed-mobile', title: 'Discovery' })])
+      await page.getByRole('button', { name: 'Add music', exact: true }).click()
+      await openSearch(page)
+      await page.getByLabel('Song or album title').fill('Never')
+      await expect(resultActions(page)).toBeVisible()
+      await expectAccessibleDialog(page, `add music results (mobile, ${colorScheme})`)
     })
 
     test('the add dialog at a phone width', async ({ page }) => {
@@ -683,36 +685,41 @@ test.describe('keyboard', () => {
     await expect(cover).toHaveAttribute('aria-checked', 'false')
   })
 
-  // axe reports the results popup as a scroll region without tabbable content.
-  // The options are reachable, just not with Tab: this is the journey axe cannot
-  // see, and the reason `scrollable-region-focusable` is parked in docs/a11y.md.
   test('arrow keys reach and scroll the search results', async ({ page }) => {
+    const count = 8
     await searchResultsRoute(
       page,
-      ['one', 'two', 'three', 'four'].map((suffix, index) => ({
-        id: `result-${suffix}`,
+      Array.from({ length: count }, (_, index) => ({
+        id: `result-${index}`,
         title: `Result ${index + 1}`,
       }))
     )
 
     await page.goto('/library/listen-later')
-    const combobox = page.getByLabel('Song or album title', { exact: true })
-    await combobox.fill('Result')
-    await expect(resultOptions(page)).toHaveCount(4)
+    await openSearch(page)
+    const title = page.getByLabel('Song or album title', { exact: true })
+    await title.fill('Result')
+    await expect(resultActions(page)).toHaveCount(count)
 
-    await combobox.press('ArrowDown')
-    await expect(resultOptions(page).first()).toBeFocused()
+    await title.press('ArrowDown')
+    await expect(resultActions(page).first()).toBeFocused()
 
-    const last = resultOptions(page).last()
-    for (let press = 0; press < 3; press += 1) await page.keyboard.press('ArrowDown')
+    const rows = page.getByRole('list', { name: 'Matches' }).getByRole('listitem')
+    await expect(rows.first()).toHaveCSS('outline-width', '2px')
+    await expect(rows.nth(1)).toHaveCSS('outline-style', 'none')
+
+    const last = resultActions(page).last()
+    for (let press = 1; press < count; press += 1) await page.keyboard.press('ArrowDown')
     await expect(last).toBeFocused()
+    await expect(rows.last()).toHaveCSS('outline-width', '2px')
+    await expect(rows.first()).toHaveCSS('outline-style', 'none')
 
     // The scroll region followed the focus, which is what the axe rule is asking
-    // about: a keyboard user can see every option without a pointer.
-    const reach = await last.evaluate((option) => {
-      const region = option.closest('[role="listbox"]')?.parentElement
+    // about: a keyboard user can see every result action without a pointer.
+    const reach = await last.evaluate((button) => {
+      const region = button.closest('[role="region"]')
       if (!region) throw new Error('the results list is not inside a scroll region')
-      const optionBox = option.getBoundingClientRect()
+      const optionBox = button.getBoundingClientRect()
       const regionBox = region.getBoundingClientRect()
       return {
         scrolled: region.scrollTop > 0,
@@ -722,18 +729,18 @@ test.describe('keyboard', () => {
     expect(reach).toEqual({ scrolled: true, inView: true })
   })
 
-  // The artist field feeds the same listbox as the title field. Left without a
-  // key handler it was a dead end: results appeared, and no key reached them.
+  // Both fields give keyboard access to the same result actions.
   test('arrow keys reach the results from the artist field too', async ({ page }) => {
     await searchResultsRoute(page, [{ id: 'result-one', title: 'Result 1' }])
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     const artist = page.getByLabel('Artist name', { exact: true })
     await artist.fill('Kavinsky')
-    await expect(resultOptions(page)).toHaveCount(1)
+    await expect(resultActions(page)).toHaveCount(1)
 
     await artist.press('ArrowDown')
-    await expect(resultOptions(page).first()).toBeFocused()
+    await expect(resultActions(page).first()).toBeFocused()
   })
 })
 
@@ -774,7 +781,7 @@ test.describe('announcements', () => {
     await page.getByRole('button', { name: 'Add to List' }).click()
 
     const toast = notifications.locator('[data-sonner-toast][aria-live="polite"]', {
-      hasText: '"Never Gonna Give You Up" by Rick Astley added to your list',
+      hasText: 'Added Never Gonna Give You Up by Rick Astley to Listen Later.',
     })
     await expect(toast).toBeVisible()
   })
@@ -849,8 +856,9 @@ test.describe('accessible names', () => {
     await mockMetadataRoute(page)
     await page.goto('/library/listen-later')
 
-    const searchType = page.getByRole('combobox', { name: 'Type:', exact: true })
-    await expect(searchType).toHaveAccessibleName('Type:')
+    await openSearch(page)
+    const searchType = page.getByRole('combobox', { name: 'Type', exact: true })
+    await expect(searchType).toHaveAccessibleName('Type')
     await expect(searchType).toHaveValue('track')
 
     // The filters only exist once the table does.
@@ -863,43 +871,46 @@ test.describe('accessible names', () => {
     await expect(page.locator('#item-type')).toHaveAccessibleName('Item Type:')
   })
 
-  test('a result option is named by everything it shows', async ({ page }) => {
+  test('result action names distinguish releases with the same title', async ({ page }) => {
     await searchResultsRoute(page, [
       { id: 'result-solo', title: 'Nightcall', artists: ['Kavinsky'] },
       { id: 'result-guests', title: 'Nightcall', artists: ['Kavinsky', 'Angèle', 'Phoenix'] },
     ])
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     await page.getByLabel('Song or album title', { exact: true }).fill('Nightcall')
-    await expect(resultOptions(page)).toHaveCount(2)
+    await expect(resultActions(page)).toHaveCount(2)
 
-    // An `aria-label` here replaced the four lines the option prints with a
-    // summary of two of them, so the album and the release date were on screen
-    // and unreadable. Another Version shares the title, so the artists decide.
-    await expect(resultOptions(page).first()).toHaveAccessibleName(
-      'Title: Nightcall Artists: Kavinsky Album: Whenever You Need Somebody Release Date: 2023-06-15'
+    await expect(resultActions(page).first()).toHaveAccessibleName(
+      /^Add\s*: Nightcall by Kavinsky, Whenever You Need Somebody, 2023-06-15$/
     )
-    await expect(resultOptions(page).last()).toHaveAccessibleName(
-      'Title: Nightcall Artists: Kavinsky, Angèle, Phoenix Album: Whenever You Need Somebody Release Date: 2023-06-15'
+    await expect(resultActions(page).last()).toHaveAccessibleName(
+      /^Add\s*: Nightcall by Kavinsky, Angèle, Phoenix, Whenever You Need Somebody, 2023-06-15$/
     )
   })
 
-  test('a result option says what Enter will do, before and after adding', async ({ page }) => {
+  test('a result action remains focused and is renamed after saving with Enter', async ({
+    page,
+  }) => {
     await searchResultsRoute(page, [{ id: 'result-one', title: 'Nightcall' }])
-
+    await page.route('**/api/links?*', (route) => route.fulfill({ json: { externalLinks: [] } }))
     await page.goto('/library/listen-later')
-    await page.getByLabel('Song or album title', { exact: true }).fill('Nightcall')
-
-    // A tick is the whole difference between the two states on screen, and
-    // `aria-selected` renders it as "selected" - true of nothing else here.
-    const option = resultOptions(page)
-    await expect(option).toHaveAccessibleDescription('Press Enter to add it to your list.')
-
-    await option.click()
-    await expect(page.getByText('"Nightcall" by Rick Astley added to your list')).toBeVisible()
-    await expect(option).toHaveAccessibleDescription(
-      'In your list already. Press Enter to remove it.'
-    )
+    await openSearch(page)
+    const artist = page.getByLabel('Artist name', { exact: true })
+    await artist.fill('Rick Astley')
+    const action = resultActions(page)
+    await expect(action).toHaveAccessibleName(/^Add\s*: Nightcall/)
+    await artist.press('Tab')
+    await expect(action).toBeFocused()
+    await action.press('Enter')
+    await expect(page.getByText('Added Nightcall by Rick Astley to Listen Later.')).toBeVisible()
+    await expect(action).toHaveAccessibleName(/^View in list\s*: Nightcall/)
+    await expect(action).toBeFocused()
+    await action.press('Escape')
+    await expect(artist).toBeFocused()
+    await expect(artist).toHaveValue('Rick Astley')
+    await expect(searchResults(page)).toHaveCount(0)
   })
 
   test('a row menu names the item its actions will act on', async ({ page }) => {
@@ -988,22 +999,19 @@ test.describe('accessible names', () => {
     await expect(page.locator('table tbody svg:not([aria-hidden="true"])')).toHaveCount(0)
   })
 
-  test('the results listbox owns its options directly', async ({ page }) => {
+  test('the results list owns an item with a native action', async ({ page }) => {
     await searchResultsRoute(page, [{ id: 'result-one', title: 'Result 1' }])
 
     await page.goto('/library/listen-later')
+    await openSearch(page)
     await page.getByLabel('Song or album title', { exact: true }).fill('Result')
-    await expect(resultOptions(page)).toHaveCount(1)
+    await expect(resultActions(page)).toHaveCount(1)
 
-    // `listbox` may only own `option` children. A wrapper in between - the
-    // loading skeleton used to leave two divs there - costs the option its
-    // position in the set and VoiceOver reads it as an unnamed selectable.
-    const strays = await page.getByRole('listbox').evaluate((list) =>
-      Array.from(list.children)
-        .filter((child) => child.getAttribute('role') !== 'option')
-        .map((child) => child.tagName.toLowerCase())
+    const matches = searchResults(page).getByRole('list', { name: 'Matches' })
+    await expect(matches.getByRole('listitem')).toHaveCount(1)
+    await expect(matches.getByRole('listitem').getByRole('button')).toHaveAccessibleName(
+      /^Add\s*: Result 1/
     )
-    expect(strays).toEqual([])
   })
 
   test('a row action trigger is named after its item', async ({ page }) => {
@@ -1054,9 +1062,9 @@ test('the delete confirmation names what it will remove', async ({ page }) => {
 test('both search fields point at the arrow-key hint', async ({ page }) => {
   await page.goto('/library/listen-later')
 
-  // Nothing on screen says which key reaches the results.
+  await openSearch(page)
   const hint =
-    'Results appear after at least two characters in either field. Press the down arrow key to reach them.'
+    'Enter at least 2 characters in either field. Press the down arrow key to reach results.'
   await expect(page.getByLabel('Song or album title', { exact: true })).toHaveAccessibleDescription(
     hint
   )

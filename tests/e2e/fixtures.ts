@@ -3,10 +3,25 @@ import { DB_CONFIG } from '../../src/infrastructure/storage/listen_later_storage
 
 export const SPOTIFY_URL = 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC'
 
-// The filters are native `<select>`s, whose `<option>`s carry the same role as
-// a search result. Only the results hang off a `listbox`; a select is a
-// `combobox`, so naming the owner is what separates them.
-export const resultOptions = (page: Page) => page.getByRole('listbox').getByRole('option')
+export const openSearch = (page: Page) =>
+  page.getByRole('button', { name: 'Search title or artist', exact: true }).click()
+
+export const searchResults = (page: Page) => page.getByRole('region', { name: 'Search results' })
+export const resultActions = (page: Page) =>
+  searchResults(page).getByRole('button', { name: /^(Add|Saving…|View in list)\s*:/ })
+
+export const discoveryAlbum = {
+  id: 'af80312f-2e08-49c0-b02d-8683513f25f5',
+  title: 'Discovery',
+  releaseDate: '2001-03-12',
+  artists: ['Daft Punk'],
+  albumName: '',
+  itemType: 'album',
+  coverArt: '/blank-album.svg',
+}
+
+export const musicReview = (page: Page) =>
+  page.getByRole('dialog').and(page.locator('[data-slot="dialog-content"]'))
 
 export const mockMetadataResponse = {
   musicItem: {
@@ -74,7 +89,7 @@ export async function mockMetadataRoute(page: Page, sourceUrl = SPOTIFY_URL) {
 }
 
 /**
- * Answers the search request the combobox fires, with results built on top of
+ * Answers the live search request, with results built on top of
  * `mockMetadataResponse.musicItem` so only what a test cares about is spelled out.
  */
 export async function searchResultsRoute(

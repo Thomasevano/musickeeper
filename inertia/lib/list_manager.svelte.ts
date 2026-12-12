@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 import { getContext, setContext } from 'svelte'
+import { SvelteSet } from 'svelte/reactivity'
 import { toast } from 'svelte-sonner'
 import {
   type ExternalLink,
@@ -26,6 +27,8 @@ export interface ListManager {
   load(): Promise<void>
   remove(item: ListenLaterItem): Promise<void>
   toggleListened(item: ListenLaterItem): Promise<void>
+  findSavedResult(item: MusicItem): ListenLaterItem | undefined
+  isSavingResult(id: string): boolean
   addFromSearch(item: MusicItem): Promise<void>
   addFromPaste(
     item: MusicItem,
@@ -53,12 +56,25 @@ async function fetchSearchLinks(item: MusicItem): Promise<ExternalLink[]> {
   }
 }
 
+function confirmAdded({ title, artists }: MusicItem) {
+  const credits = artists
+    .map((artist) => artist.trim())
+    .filter(Boolean)
+    .join(', ')
+  toast.success(`Added ${title}${credits ? ` by ${credits}` : ''} to Listen Later.`)
+}
+
 export function createListManager(): ListManager {
   let items = $state<PendingListenLaterItem[]>([])
   let status = $state<ListStatus>('loading')
   const ready = $derived(status === 'loaded' && library.access === 'available')
-  // Result options remount between queries, even while their saves are pending.
-  const searchSavesInFlight = new Set<string>()
+  // Results remount between queries, even while their saves are pending.
+  const searchSavesInFlight = new SvelteSet<string>()
+
+  function findSavedResult(item: MusicItem) {
+    // Several separate copies can exist. Reveal the oldest, never change any copy here.
+    return items.find((saved) => (saved.musicBrainzId ?? saved.id) === item.id)
+  }
 
   async function load() {
     try {
@@ -72,7 +88,7 @@ export function createListManager(): ListManager {
   }
 
   async function addFromSearch(item: MusicItem) {
-    if (searchSavesInFlight.has(item.id)) return
+    if (!ready || searchSavesInFlight.has(item.id) || findSavedResult(item)) return
     searchSavesInFlight.add(item.id)
 
     let stored: ListenLaterItem
@@ -104,7 +120,7 @@ export function createListManager(): ListManager {
     }
 
     trackQualifyingActivity('item_saved')
-    toast.success(`${musicItemName(item)} added to your list`)
+    confirmAdded(stored)
     void backfillSearchLinks(item, stored.id)
   }
 
@@ -161,7 +177,7 @@ export function createListManager(): ListManager {
     onSaved()
     trackQualifyingActivity('item_saved')
     items = [...items, stored]
-    toast.success(`${musicItemName(stored)} added to your list`)
+    confirmAdded(stored)
     void trackWrite(() => backfillPasteLinks(stored)).catch((error) =>
       console.error('Error saving external links:', error)
     )
@@ -235,6 +251,8 @@ export function createListManager(): ListManager {
     load,
     remove,
     toggleListened,
+    findSavedResult,
+    isSavingResult: (id) => searchSavesInFlight.has(id),
     addFromSearch,
     addFromPaste,
   })

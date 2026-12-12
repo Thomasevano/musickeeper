@@ -1,9 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
-  import DataTableSortHeader from './data-table/data-table-sort-header.svelte'
   import {
-    type ColumnDef,
     type ColumnFiltersState,
     type PaginationState,
     type SortingState,
@@ -14,23 +12,14 @@
     getSortedRowModel,
   } from '@tanstack/table-core'
   import { rowIn, rowOut } from './data-table/data_table_row_transitions.js'
-  import DataTableActions from './data-table/data-table-actions.svelte'
-  import DataTableStatusBadge from './data-table/data-table-status-badge.svelte'
-  import DataTableTypeBadge from './data-table/data-table-type-badge.svelte'
-  import DataTableTitleCell from './data-table/data-table-title-cell.svelte'
-  import DataTableLinksCell from './data-table/data-table-links-cell.svelte'
-  import CoverArt from './CoverArt.svelte'
+  import ListenLaterItemCard from './ListenLaterItemCard.svelte'
+  import { columnLabels, createColumns, formatDate, type PendingListenLaterItem } from './listen_later_columns'
   import * as Table from '$lib/components/ui/table/index.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js'
   import { Select } from '$lib/components/ui/select/index.js'
-  import {
-    FlexRender,
-    createSvelteTable,
-    renderComponent,
-  } from '$lib/components/ui/data-table/index.js'
+  import { FlexRender, createSvelteTable } from '$lib/components/ui/data-table/index.js'
   import type { ListenLaterItem } from '../../src/domain/music_item'
-  type PendingListenLaterItem = ListenLaterItem & { externalLinksPending?: boolean }
 
   let {
     items,
@@ -63,14 +52,6 @@
     { value: 'added_asc', label: 'Added (oldest)', sorting: [{ id: 'addedAt', desc: false }] },
   ]
 
-  function formatDate(value: Date | number | string | null | undefined) {
-    if (!value) return '-'
-    const date = value instanceof Date ? value : new Date(value)
-    return isNaN(date.getTime())
-      ? '-'
-      : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-  }
-
   /**
    * A row's only tab stops are its links and its menu, and a link names its
    * platform and nothing else: "Spotify" never says which recording it streams,
@@ -88,117 +69,7 @@
     ].join(', ')
   }
 
-  const columns: ColumnDef<PendingListenLaterItem>[] = [
-    {
-      accessorKey: 'hasBeenListened',
-      header: 'Status',
-      enableHiding: false,
-      enableSorting: false,
-      filterFn: (row, _columnId, filterValue) => {
-        if (filterValue === 'all') return true
-        if (filterValue === 'listened') return row.original.hasBeenListened === true
-        if (filterValue === 'not_listened') return row.original.hasBeenListened === false
-        return true
-      },
-      cell: ({ row }) =>
-        renderComponent(DataTableStatusBadge, {
-          hasBeenListened: row.original.hasBeenListened,
-        }),
-    },
-    {
-      id: 'cover',
-      header: 'Cover',
-      enableSorting: false,
-      enableHiding: true,
-      cell: ({ row }) =>
-        renderComponent(CoverArt, {
-          src: row.original.coverArt,
-          alt: `Cover of ${row.original.title}`,
-          size: 'sm',
-          class: 'mx-auto',
-        }),
-    },
-    {
-      accessorKey: 'itemType',
-      header: 'Type',
-      enableSorting: false,
-      filterFn: (row, _columnId, filterValue) => {
-        if (filterValue === 'all') return true
-        return row.original.itemType === filterValue
-      },
-      cell: ({ row }) =>
-        renderComponent(DataTableTypeBadge, {
-          type: row.original.itemType,
-        }),
-    },
-    {
-      accessorKey: 'title',
-      // The title is the row header, so hiding it would leave rows unidentifiable.
-      enableHiding: false,
-      header: ({ column }) => renderComponent(DataTableSortHeader, { column, label: 'Title' }),
-      cell: ({ row }) =>
-        renderComponent(DataTableTitleCell, {
-          title: row.original.title,
-          albumName: row.original.itemType === 'track' ? (row.original.albumName ?? null) : null,
-        }),
-    },
-    {
-      id: 'artists',
-      header: ({ column }) => renderComponent(DataTableSortHeader, { column, label: 'Artists' }),
-      accessorFn: (row) => row.artists?.join(', ') ?? '',
-      cell: ({ row }) => row.original.artists?.join(', ') ?? '',
-    },
-    {
-      accessorKey: 'addedAt',
-      header: ({ column }) => renderComponent(DataTableSortHeader, { column, label: 'Added' }),
-      sortingFn: (a, b) => {
-        const aDate =
-          a.original.addedAt instanceof Date
-            ? a.original.addedAt.getTime()
-            : Number(a.original.addedAt)
-        const bDate =
-          b.original.addedAt instanceof Date
-            ? b.original.addedAt.getTime()
-            : Number(b.original.addedAt)
-        return aDate - bDate
-      },
-      cell: ({ row }) => formatDate(row.original.addedAt),
-    },
-    {
-      accessorKey: 'releaseDate',
-      header: ({ column }) => renderComponent(DataTableSortHeader, { column, label: 'Released' }),
-      enableHiding: true,
-      sortingFn: (a, b) => {
-        const aDate = a.original.releaseDate ? new Date(a.original.releaseDate).getTime() : 0
-        const bDate = b.original.releaseDate ? new Date(b.original.releaseDate).getTime() : 0
-        return aDate - bDate
-      },
-      cell: ({ row }) => formatDate(row.original.releaseDate),
-    },
-    {
-      id: 'links',
-      header: 'Links',
-      enableHiding: true,
-      enableSorting: false,
-      cell: ({ row }) =>
-        renderComponent(DataTableLinksCell, {
-          item: row.original,
-          describedBy: `row-summary-${row.original.id}`,
-        }),
-    },
-    {
-      id: 'actions',
-      enableHiding: false,
-      enableSorting: false,
-      cell: ({ row }) =>
-        renderComponent(DataTableActions, {
-          item: row.original,
-          describedBy: `row-summary-${row.original.id}`,
-          onDelete,
-          onToggleListen,
-        }),
-    },
-  ]
+  const columns = createColumns((item) => onDelete(item), (item) => onToggleListen(item))
 
   let pagination = $state<PaginationState>({ pageIndex: 0, pageSize: 20 })
   let sorting = $state<SortingState>([])
@@ -227,6 +98,8 @@
       return items
     },
     columns,
+    // Link backfill must not move the page after revealItem has focused a row.
+    autoResetPageIndex: false,
     state: {
       get pagination() {
         return pagination
@@ -258,6 +131,7 @@
       } else {
         sorting = updater
       }
+      table.setPageIndex(0)
     },
     onColumnFiltersChange: (updater) => {
       if (typeof updater === 'function') {
@@ -265,6 +139,7 @@
       } else {
         columnFilters = updater
       }
+      table.setPageIndex(0)
     },
     onColumnVisibilityChange: (updater) => {
       if (typeof updater === 'function') {
@@ -273,6 +148,11 @@
         columnVisibility = updater
       }
     },
+  })
+
+  $effect(() => {
+    const lastPage = Math.max(0, table.getPageCount() - 1)
+    if (pagination.pageIndex > lastPage) table.setPageIndex(lastPage)
   })
 
   export async function revealItem(id: string) {
@@ -286,8 +166,6 @@
         filters.filter((filter) => row.columnFilters[filter.id] !== false)
       )
       index = position()
-      // Filtering queues TanStack's page reset. Let it finish before choosing the target page.
-      await tick()
     }
     if (index < 0) return null
     table.setPageIndex(Math.floor(index / pagination.pageSize))
@@ -317,17 +195,7 @@
   function handleMobileSortChange(value: string) {
     const selectedOption = mobileSortOptions.find((option) => option.value === value)
     if (!selectedOption) return
-    sorting = selectedOption.sorting
-  }
-
-  const columnLabels: Record<string, string> = {
-    cover: 'Cover',
-    itemType: 'Type',
-    title: 'Title',
-    artists: 'Artists',
-    addedAt: 'Added',
-    releaseDate: 'Released',
-    links: 'Links',
+    table.setSorting(selectedOption.sorting)
   }
 
   const selectedMobileSortOption = $derived(
@@ -531,55 +399,13 @@
 
   <div class="space-y-3 md:hidden">
     {#each table.getRowModel().rows as row (row.original.id)}
-      <article
-        id={`mobile-item-${row.original.id}`}
-        tabindex="-1"
-        class={[
-          'rounded-xl border bg-card p-3 shadow-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-          highlightedItemId === row.original.id ? 'bg-warning/20' : '',
-        ].join(' ')}
-      >
-        <span id={`mobile-row-summary-${row.original.id}`} class="sr-only" aria-hidden="true"
-          >{rowSummary(row.original)}</span
-        >
-        <div class="flex items-start gap-3">
-          <CoverArt
-            src={row.original.coverArt}
-            alt={`Cover of ${row.original.title}`}
-            size="sm"
-            class="shrink-0"
-          />
-          <div class="min-w-0 flex-1 leading-tight text-pretty">
-            <DataTableTitleCell
-              title={row.original.title}
-              albumName={row.original.itemType === 'track'
-                ? (row.original.albumName ?? null)
-                : null}
-            />
-            <p class="text-muted-foreground mt-1 truncate text-sm text-pretty">
-              {row.original.artists?.join(', ') || 'Unknown artist'}
-            </p>
-          </div>
-          <DataTableActions
-            item={row.original}
-            describedBy={`mobile-row-summary-${row.original.id}`}
-            {onDelete}
-            {onToggleListen}
-          />
-        </div>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <DataTableTypeBadge type={row.original.itemType} />
-          <DataTableStatusBadge hasBeenListened={row.original.hasBeenListened} />
-        </div>
-        {#if row.original.externalLinksPending || row.original.externalLinks?.length}
-          <div class="mt-3 border-t pt-3">
-            <DataTableLinksCell
-              item={row.original}
-              describedBy={`mobile-row-summary-${row.original.id}`}
-            />
-          </div>
-        {/if}
-      </article>
+      <ListenLaterItemCard
+        item={row.original}
+        summary={rowSummary(row.original)}
+        highlighted={highlightedItemId === row.original.id}
+        {onDelete}
+        {onToggleListen}
+      />
     {:else}
       <div class="rounded-lg border p-6 text-center text-sm text-muted-foreground">No results.</div>
     {/each}

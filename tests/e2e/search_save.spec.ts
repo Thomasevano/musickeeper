@@ -1,8 +1,35 @@
 import { expect, test } from '@playwright/test'
 import { DB_CONFIG } from '../../src/infrastructure/storage/listen_later_storage.js'
-import { resultOptions, searchResultsRoute } from './fixtures.js'
+import {
+  discoveryAlbum,
+  listenLaterSeed,
+  mockMetadataResponse,
+  openSearch,
+  resultActions,
+  searchResultsRoute,
+  seedListenLaterItems,
+} from './fixtures.js'
+
+async function deleteRow(page: import('@playwright/test').Page, title: string) {
+  const row = page.getByRole('row').filter({ hasText: title })
+  await row.getByRole('button', { name: /^Open menu/ }).click()
+  await page.getByRole('menuitem', { name: /^Delete/ }).click()
+  await page.getByRole('button', { name: /^Confirm/ }).click()
+}
 
 test.use({ serviceWorkers: 'block' })
+
+test('the save confirmation uses just the title when no artist is credited', async ({ page }) => {
+  await searchResultsRoute(page, [{ id: 'uncredited', title: 'Field Recording', artists: [] }])
+  await page.route('**/api/links?*', (route) => route.fulfill({ json: { externalLinks: [] } }))
+  await page.goto('/library/listen-later')
+  await openSearch(page)
+  await page.getByLabel('Song or album title').fill('Field Recording')
+  await resultActions(page).click()
+  await expect(
+    page.getByText('Added Field Recording to Listen Later.', { exact: true })
+  ).toBeVisible()
+})
 
 test('an earlier search save cannot replace links after removing and saving the same result again', async ({
   page,
@@ -35,9 +62,10 @@ test('an earlier search save cannot replace links after removing and saving the 
   })
   await searchResultsRoute(page, [recording])
   await page.goto('/library/listen-later')
+  await openSearch(page)
   await page.getByLabel('Song or album title', { exact: true }).fill(recording.title)
 
-  const result = resultOptions(page)
+  const result = resultActions(page)
   const row = page.getByRole('row').filter({ hasText: recording.title })
   const firstLookup = page.waitForRequest(linksEndpoint)
   await result.click()
@@ -46,8 +74,13 @@ test('an earlier search save cannot replace links after removing and saving the 
   await expect(row.getByText('Fetching links…')).toBeVisible()
   const firstRowId = await row.evaluate((element) => element.id)
 
+  // Reveal the saved row, then delete it from the collection before saving again.
+  await expect(result).toHaveAccessibleName(/^View in list/)
   await result.click()
+  await expect(row).toBeFocused()
+  await deleteRow(page, recording.title)
   await expect(row).toHaveCount(0)
+  await page.getByRole('button', { name: 'Show results', exact: true }).click()
   const secondLookup = page.waitForRequest(linksEndpoint)
   await result.click()
   const secondRequest = await secondLookup
@@ -82,9 +115,10 @@ test('keyboard and click saves of a remounted result persist just one row', asyn
   await searchResultsRoute(page, [recording, other])
   await page.route('**/api/links?*', (route) => route.fulfill({ json: { externalLinks: [] } }))
   await page.goto('/library/listen-later')
+  await openSearch(page)
 
   const titleInput = page.getByLabel('Song or album title', { exact: true })
-  const result = resultOptions(page).filter({ hasText: recording.title })
+  const result = resultActions(page).filter({ hasText: recording.title })
   const row = page.getByRole('row').filter({ hasText: recording.title })
   const otherRow = page.getByRole('row').filter({ hasText: other.title })
   await titleInput.fill('Recording')
@@ -124,10 +158,13 @@ test('keyboard and click saves of a remounted result persist just one row', asyn
   await titleInput.clear()
   await expect(result).toHaveCount(0)
   await titleInput.fill('Recording')
-  await expect(result).toHaveAttribute('aria-selected', 'false')
-  await result.click()
-  await resultOptions(page).filter({ hasText: other.title }).click()
+  await expect(result).toHaveAccessibleName(/^Saving…/)
+  await expect(result).toBeDisabled()
+  // Dispatch a repeat click even though assistive technology marks this action busy.
+  await result.dispatchEvent('click')
+  await resultActions(page).filter({ hasText: other.title }).click()
   await expect(row).toHaveCount(0)
+  await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveCount(0)
   await releaseWrites.evaluate((release) => release())
 
   await expect(row).toHaveCount(1)
@@ -137,14 +174,20 @@ test('keyboard and click saves of a remounted result persist just one row', asyn
   await expect(otherRow).toHaveCount(1)
 })
 
-test('an aborted search save can be retried and toggled off after commit', async ({ page }) => {
-  const recording = { id: '12345678-1234-4234-8234-123456789abc', title: 'Retry Recording' }
-  await searchResultsRoute(page, [recording])
-  await page.route('**/api/links?*', (route) => route.fulfill({ json: { externalLinks: [] } }))
+test('an aborted Discovery save keeps the draft and can be retried', async ({ page }) => {
+  await searchResultsRoute(page, [discoveryAlbum])
+  let linkLookups = 0
+  await page.route('**/api/links?*', (route) => {
+    linkLookups += 1
+    return route.fulfill({ status: 503 })
+  })
   await page.goto('/library/listen-later')
-  await page.getByLabel('Song or album title', { exact: true }).fill(recording.title)
-  const result = resultOptions(page)
-  const row = page.getByRole('row').filter({ hasText: recording.title })
+  await openSearch(page)
+  await page.locator('#search-type').selectOption('album')
+  const title = page.getByLabel('Song or album title', { exact: true })
+  await title.fill(discoveryAlbum.title)
+  const result = resultActions(page)
+  const row = page.getByRole('row').filter({ hasText: discoveryAlbum.title })
   await expect(result).toBeVisible()
 
   await page.evaluate(() => {
@@ -158,12 +201,116 @@ test('an aborted search save can be retried and toggled off after commit', async
   })
 
   await result.click()
-  await expect(page.getByText('Could not add "Retry Recording" by Rick Astley')).toBeVisible()
-  await expect(row).toHaveCount(0)
+  await expect(page.getByText('Could not add "Discovery" by Daft Punk')).toBeVisible()
+  await expect(page.getByRole('row')).toHaveCount(0)
+  await expect(page.getByText('Added Discovery by Daft Punk to Listen Later.')).toHaveCount(0)
+  await expect(title).toHaveValue(discoveryAlbum.title)
+  await expect(page.getByRole('region', { name: 'Search results' })).toContainText('1 album')
+  expect(linkLookups).toBe(0)
+
   await result.click()
   await expect(row).toHaveCount(1)
-  await expect(result).toHaveAttribute('aria-selected', 'true')
-  await result.click()
-  await expect(row).toHaveCount(0)
-  await expect(result).toHaveAttribute('aria-selected', 'false')
+  await expect(result).toHaveAccessibleName(/^View in list/)
+  await expect.poll(() => linkLookups).toBe(1)
+  await expect(row.getByText('Fetching links…')).toHaveCount(0)
+  await page.reload()
+  await expect(row).toHaveCount(1)
+})
+
+test.describe('search results - save and reveal', () => {
+  test.use({ serviceWorkers: 'allow' })
+
+  test('opens the list instead of deleting one of two copies with the same match', async ({
+    page,
+  }) => {
+    const recording = { id: '12345678-1234-4234-8234-123456789abc', title: 'One', artists: ['U2'] }
+    const copies = ['spotify', 'youtube'].map((platform) => ({
+      ...listenLaterSeed({ ...recording, id: platform, itemType: 'track' }),
+      musicBrainzId: recording.id,
+      externalLinks: [
+        {
+          platform,
+          label: platform,
+          url: `https://example.com/${platform}`,
+          category: 'stream' as const,
+        },
+      ],
+    }))
+    await searchResultsRoute(page, [recording])
+    await page.goto('/library/listen-later')
+    await seedListenLaterItems(page, copies)
+    await openSearch(page)
+    const search = page.getByLabel('Artist name', { exact: true })
+    await search.fill('U2')
+    const result = resultActions(page)
+    await expect(result).toContainText('View in list')
+    await search.press('ArrowDown')
+    await expect(result).toBeFocused()
+    await result.press('Enter')
+    const copy = (platform: string) =>
+      page.getByRole('row').filter({
+        has: page.getByRole('link', { name: platform, exact: true }),
+      })
+    await expect(copy('spotify')).toBeFocused()
+    await expect(copy('youtube')).toBeVisible()
+    await copy('youtube').getByRole('button', { name: 'Open menu' }).click()
+    await page.getByRole('menuitem', { name: /^Delete/ }).click()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(copy('youtube')).toHaveCount(0)
+    await page.reload()
+    await expect(copy('spotify')).toBeVisible()
+    await expect(copy('youtube')).toHaveCount(0)
+  })
+
+  test('saving from search and removing through the row menu updates the list', async ({
+    page,
+  }) => {
+    await page.route('**/api/links*', (route) => {
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ externalLinks: [] }),
+      })
+    })
+
+    await page.route('**/library/listen-later*', async (route) => {
+      const url = new URL(route.request().url())
+
+      if (!url.searchParams.has('type')) {
+        await route.continue()
+        return
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ serializedItems: [mockMetadataResponse.musicItem] }),
+      })
+    })
+
+    await page.goto('/library/listen-later')
+    await openSearch(page)
+    await page.getByLabel('Artist name', { exact: true }).fill('Rick Astley')
+
+    const searchResult = resultActions(page)
+    await searchResult.click()
+
+    await expect(
+      page.getByText('Added Never Gonna Give You Up by Rick Astley to Listen Later.')
+    ).toBeVisible()
+
+    const itemRow = page.getByRole('row').filter({ hasText: 'Never Gonna Give You Up' })
+    await expect(itemRow).toBeVisible()
+
+    await searchResult.click()
+    await expect(itemRow).toBeFocused()
+    await itemRow.getByRole('button', { name: /^Open menu/ }).click()
+    await page.getByRole('menuitem', { name: /^Delete/ }).click()
+    await page.getByRole('button', { name: /^Confirm/ }).click()
+
+    await expect(
+      page.getByText('"Never Gonna Give You Up" by Rick Astley removed from your list')
+    ).toBeVisible()
+    await expect(itemRow).not.toBeVisible()
+  })
 })
