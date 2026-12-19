@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Disable scheduled version PRs. Security PRs have a separate limit.
+    open-pull-requests-limit: 0
+    versioning-strategy: increase-if-necessary
+    groups:
+      pnpm-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
