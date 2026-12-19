@@ -98,6 +98,12 @@ jobs:
         env:
           DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
         run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags[] | "-t " + .' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
+          tags=$(jq -er '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          args=()
+          while IFS= read -r tag; do
+            args+=(-t "$tag")
+          done <<< "$tags"
+          for digest in *; do
+            args+=("$REGISTRY/$IMAGE_NAME@sha256:$digest")
+          done
+          docker buildx imagetools create "${args[@]}"

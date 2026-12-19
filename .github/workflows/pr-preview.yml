@@ -7,55 +7,29 @@ name: PR preview
 # Setup is documented in docs/pr-previews.md.
 
 on:
+  workflow_call:
+    inputs:
+      deploy:
+        type: boolean
+        required: true
+    secrets:
+      COOLIFY_API_URL:
+        required: true
+      COOLIFY_API_TOKEN:
+        required: true
+      COOLIFY_APP_UUID:
+        required: true
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [closed]
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: 'thomasevano/musickeeper'
 
-concurrency:
-  group: pr-preview-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
-  changes:
-    name: Preview selection
-    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      preview: ${{ steps.diff.outputs.preview }}
-      e2e: ${{ steps.diff.outputs.e2e }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        shell: bash
-        run: |
-          set -euo pipefail
-          # NUL delimiters preserve filenames. Do not pipe git into the loop:
-          # a failed diff must fail this job, not look like an empty diff.
-          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/preview-paths"
-          preview=false
-          e2e=false
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              docs/*|*.md|.github/workflows/checks.yml|.github/workflows/tests.yml|.github/workflows/lint.yml|tests/unit/*|tests/functional/*) ;;
-              tests/e2e/pwa_precache.spec.ts) preview=true; e2e=true ;;
-              tests/e2e/*.spec.ts) e2e=true ;;
-              *) preview=true; e2e=true ;;
-            esac
-          done < "$RUNNER_TEMP/preview-paths"
-          printf 'preview=%s\ne2e=%s\n' "$preview" "$e2e" >> "$GITHUB_OUTPUT"
-
   build:
     name: Build preview image
-    needs: changes
-    if: needs.changes.outputs.preview == 'true'
+    if: inputs.deploy
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -239,8 +213,7 @@ jobs:
 
   e2e:
     name: Local browser tests
-    needs: changes
-    if: needs.changes.outputs.e2e == 'true'
+    if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -359,6 +332,9 @@ jobs:
 
   destroy:
     name: Destroy preview
+    concurrency:
+      group: pr-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
