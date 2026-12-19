@@ -55,9 +55,17 @@ path requires the Coolify application to use the **Docker Image** build pack.
 
 The workflow:
 
-- Triggers on `opened`, `synchronize`, `reopened`, and `closed` pull requests.
-- Skips fork pull requests because repository secrets are unavailable to them.
-- Uses per-PR concurrency with `cancel-in-progress: true`.
+- [Required checks](../.github/workflows/checks.yml) compares the whole PR with
+  its base on open, update and reopen. It calls this workflow only for same-repository
+  PRs that need browser tests. Closing the PR triggers cleanup directly.
+- Changes to application code or the preview workflow run browser tests and deploy
+  a preview. An E2E spec alone runs browser tests without deployment, except for
+  `pwa_precache.spec.ts`, which also runs against the deployed preview.
+- Markdown, `.editorconfig`, Dependabot configuration, release workflows and
+  unit or functional tests alone need neither browser tests nor a preview.
+- Each PR update enters the per-PR concurrency group before selecting checks.
+  A later update or the close job cancels pending work, even if the new
+  changes need no preview. Cancellation cannot recall a deployment already sent.
 - Builds and pushes `pr-<number>-<short-head-sha>` to GHCR.
 - Exports final image layers to the `musickeeper-preview-min` cache. Release
   builds keep their separate caches for intermediate build stages.

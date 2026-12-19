@@ -1,47 +1,152 @@
 name: Required checks
 
 on:
+  pull_request:
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  pull_request:
+
+# Join before selection, even when this update won't need a preview.
+# The close job uses the same group to cancel pending work.
+concurrency:
+  group: pr-preview-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   changes:
     name: Select required checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
-      mode: ${{ steps.diff.outputs.mode }}
+      lint: ${{ steps.merge.outputs.mode || steps.diff.outputs.lint }}
+      tests: ${{ steps.merge.outputs.mode || steps.diff.outputs.tests }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+      preview: ${{ steps.diff.outputs.preview }}
     steps:
-      - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        if: github.event_name == 'pull_request'
+      - id: merge
+        name: Check whether GitHub merged a PR
+        if: github.event_name == 'push' && !github.event.forced
+        # Missing or delayed activity must not suppress checks on a direct push.
+        continue-on-error: true
+        shell: ruby {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          PUSHED_AT: ${{ github.event.repository.pushed_at }}
         run: |
-          # Compare the PR merge commit to its base parent. Count both sides of renames.
-          if git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude,glob)**/*.md'; then
-            echo 'mode=skip' >> "$GITHUB_OUTPUT"
-          else
-            status=$?
-            [ "$status" -eq 1 ] || exit "$status"
-            echo 'mode=run' >> "$GITHUB_OUTPUT"
-          fi
+          require 'json'
+          require 'open3'
+          require 'time'
+          url = "repos/#{ENV.fetch('GITHUB_REPOSITORY')}/activity?ref=refs/heads/main&per_page=1"
+          response, status = Open3.capture2('gh', 'api', url)
+          abort 'Activity unavailable; checking the push' unless status.success?
+
+          # After a rewind, a direct push can repeat an older merge's SHA pair.
+          update = JSON.parse(response).first
+          if update && update['activity_type'] == 'pr_merge' &&
+              update['ref'] == ENV.fetch('GITHUB_REF') &&
+              update['before'] == ENV.fetch('BEFORE') && update['after'] == ENV.fetch('GITHUB_SHA') &&
+              Time.iso8601(update.fetch('timestamp')).to_i.to_s == ENV.fetch('PUSHED_AT')
+            File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |out| out.puts 'mode=skip' }
+          end
+
+      - uses: actions/checkout@v7
+        if: steps.merge.outputs.mode != 'skip'
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          filter: blob:none
+          persist-credentials: false
+
+      - id: diff
+        name: Select checks by changed path
+        if: steps.merge.outputs.mode != 'skip'
+        shell: ruby {0}
+        env:
+          # PRs compare the merge commit to its base parent. Pushes can span multiple commits.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          # First match per file. Combine the checks for all files. * includes subdirectories.
+          RULES: |
+            '*.md': []
+            '.editorconfig': []
+            '.github/dependabot.{yml,yaml}': [dependabot]
+            '.github/actionlint.{yml,yaml}': [workflows]
+            '.github/tests/*.rb': [workflows]
+            '.github/workflows/{build,build-testing-purpose,release-please}.yml': [workflows]
+            '.github/workflows/lint.yml': [workflows, lint]
+            '.github/workflows/tests.yml': [workflows, tests]
+            '.github/workflows/checks.yml': [workflows, lint, tests]
+            '.github/workflows/pr-preview.yml': [workflows, e2e, preview]
+            '.github/workflows/*.{yml,yaml}': [workflows, lint, tests, e2e, preview]
+            'docs/*': [lint, tests]
+            'tests/{unit/*,functional/*,bootstrap.ts}': [lint, tests]
+            'tests/e2e/pwa_precache.spec.ts': [lint, e2e, preview]
+            'tests/e2e/*.spec.ts': [lint, e2e]
+            'tests/e2e/*': [lint, e2e, preview]
+            '*': [lint, tests, e2e, preview]
+        run: |
+          require 'open3'
+          require 'yaml'
+          rules = YAML.safe_load(ENV.fetch('RULES'))
+          paths, status = Open3.capture2('git', 'diff', '--no-renames', '--name-only', '-z', ENV.fetch('BASE'), 'HEAD', '--')
+          abort 'Cannot determine changed paths' unless status.success?
+
+          checks = paths.b.split("\0").flat_map do |path|
+            rules.find { |glob, _| File.fnmatch?(glob, path, File::FNM_EXTGLOB | File::FNM_DOTMATCH) }.last
+          end
+          File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') do |out|
+            %w[lint tests].each { |job| out.puts "#{job}=#{checks.include?(job) ? 'run' : 'skip'}" }
+            %w[e2e preview workflows dependabot].each { |job| out.puts "#{job}=#{checks.include?(job)}" }
+          end
+
+      - name: Validate GitHub Actions workflows (actionlint 1.7.12)
+        if: steps.diff.outputs.workflows == 'true'
+        run: >-
+          docker run --rm --network none -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo
+          rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+      - name: Test workflow selection
+        if: steps.diff.outputs.workflows == 'true'
+        run: |
+          for test in .github/tests/*.rb; do ruby "$test" || exit 1; done
+
+      - name: Validate Dependabot YAML
+        if: steps.diff.outputs.dependabot == 'true'
+        shell: ruby {0}
+        run: |
+          require 'yaml'
+          Dir['.github/dependabot.{yml,yaml}'].each do |file|
+            abort "Expected a regular file: #{file}" if File.symlink?(file)
+            config = YAML.safe_load_file(file)
+            abort "Expected Dependabot v2 with a non-empty updates list" unless
+              config.is_a?(Hash) && config['version'] == 2 &&
+              config['updates'].is_a?(Array) && !config['updates'].empty?
+          end
 
   lint:
     needs: changes
     if: ${{ always() }}
     uses: ./.github/workflows/lint.yml
     with:
-      mode: ${{ needs.changes.result != 'success' && 'error' || github.event_name == 'push' && 'run' || needs.changes.outputs.mode || 'error' }}
+      mode: ${{ needs.changes.result != 'success' && 'error' || needs.changes.outputs.lint || 'error' }}
 
   tests:
     needs: changes
     if: ${{ always() }}
     uses: ./.github/workflows/tests.yml
     with:
-      mode: ${{ needs.changes.result != 'success' && 'error' || github.event_name == 'push' && 'run' || needs.changes.outputs.mode || 'error' }}
+      mode: ${{ needs.changes.result != 'success' && 'error' || needs.changes.outputs.tests || 'error' }}
+
+  preview:
+    needs: changes
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.e2e == 'true'
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
+    uses: ./.github/workflows/pr-preview.yml
+    with:
+      deploy: ${{ needs.changes.outputs.preview == 'true' }}
+    secrets:
+      COOLIFY_API_URL: ${{ secrets.COOLIFY_API_URL }}
+      COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+      COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
