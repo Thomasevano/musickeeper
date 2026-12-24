@@ -84,13 +84,59 @@ jobs:
             'tests/e2e/*': [lint, e2e, preview]
             '*': [lint, tests, e2e, preview]
         run: |
+          require 'json'
           require 'open3'
           require 'yaml'
+
+          def release_pr?
+            return false unless ENV['GITHUB_EVENT_NAME'] == 'pull_request'
+
+            pr = JSON.parse(File.read(ENV.fetch('GITHUB_EVENT_PATH'))).fetch('pull_request')
+            pr.dig('base', 'ref') == 'main' &&
+              pr.dig('head', 'repo', 'full_name') == ENV.fetch('GITHUB_REPOSITORY') &&
+              pr.dig('head', 'ref') == 'release-please--branches--main--components--musickeeper' &&
+              pr.fetch('labels').any? { |label| label['name'] == 'autorelease: pending' }
+          end
+
+          def version_bump?(base)
+            original, updated = [base, 'HEAD'].map do |ref|
+              content, status = Open3.capture2('git', 'show', "#{ref}:package.json", '--')
+              abort "Cannot read package.json at #{ref}" unless status.success?
+              content
+            end
+            before, after = [original, updated].map { |text| JSON.parse(text) }
+            return false unless before.is_a?(Hash) && after.is_a?(Hash)
+
+            old, version = before['version'], after['version']
+            # Stable releases only. Keep each component within JavaScript's safe integer range.
+            part = /0|[1-9]\d{0,14}/
+            stable = /\A#{part}\.#{part}\.#{part}\z/
+            return false unless [old, version].all? { |v| v.is_a?(String) && stable.match?(v) }
+            return false unless Gem::Version.new(version) > Gem::Version.new(old)
+
+            # JSON.parse alone can hide duplicate keys or accept comments.
+            before.merge('version' => version) == after && original.sub(old.to_json, version.to_json) == updated
+          rescue JSON::ParserError
+            warn 'Invalid package.json; running full checks'
+            false
+          end
+
           rules = YAML.safe_load(ENV.fetch('RULES'))
-          paths, status = Open3.capture2('git', 'diff', '--no-renames', '--name-only', '-z', ENV.fetch('BASE'), 'HEAD', '--')
+          base = ENV.fetch('BASE')
+          diff, status = Open3.capture2('git', 'diff', '--no-renames', '--raw', '-z', base, 'HEAD', '--')
           abort 'Cannot determine changed paths' unless status.success?
 
-          checks = paths.b.split("\0").flat_map do |path|
+          # With renames disabled each raw record has one header and one path.
+          changes = diff.b.split("\0").each_slice(2).to_a
+          paths = changes.map(&:last)
+          if [%w[package.json], %w[CHANGELOG.md package.json]].include?(paths.sort) &&
+              changes.all? { |header, _| header.start_with?(':100644 100644 ') } &&
+              release_pr? && version_bump?(base)
+            puts 'Verified Release Please version bump'
+            paths.delete('package.json')
+          end
+
+          checks = paths.flat_map do |path|
             rules.find { |glob, _| File.fnmatch?(glob, path, File::FNM_EXTGLOB | File::FNM_DOTMATCH) }.last
           end
           File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') do |out|

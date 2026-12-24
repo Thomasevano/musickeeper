@@ -63,6 +63,9 @@ The workflow:
   `pwa_precache.spec.ts`, which also runs against the deployed preview.
 - Markdown, `.editorconfig`, Dependabot configuration, release workflows and
   unit or functional tests alone need neither browser tests nor a preview.
+- A Release Please PR that only bumps the stable `package.json` version, with
+  or without `CHANGELOG.md`, skips browser tests and deployment. The selector
+  compares both manifests. Other `package.json` changes run the full pipeline.
 - Each PR update enters the per-PR concurrency group before selecting checks.
   A later update or the close job cancels pending work, even if the new
   changes need no preview. Cancellation cannot recall a deployment already sent.
