@@ -1,6 +1,10 @@
-import { SearchPort, type SearchArtistFilter } from '#application/ports/search.port.js'
+import {
+  SearchPort,
+  type MusicSearchResult,
+  type SearchArtistFilter,
+} from '#application/ports/search.port.js'
 import { musicbrainzApi } from './musicbrainz_client.js'
-import { type MusicItem, SearchType } from '#domain/music_item.js'
+import { SearchType } from '#domain/music_item.js'
 import { serializeMusicBrainzSearchResults } from '#infrastructure/serializers/musicbrainz/search_results_serializer.js'
 
 function phrase(value: string): string {
@@ -12,7 +16,7 @@ export class MusicBrainzSearchAdapter extends SearchPort {
     query: string,
     type: SearchType,
     artist?: SearchArtistFilter
-  ): Promise<MusicItem[]> {
+  ): Promise<MusicSearchResult[]> {
     const titleField = type === SearchType.album ? 'release' : 'recording'
     const artistQuery =
       typeof artist === 'string'

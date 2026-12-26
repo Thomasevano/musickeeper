@@ -15,6 +15,7 @@
   import { LinkPaste } from '~/lib/use_link_paste.svelte'
   import { appFetch } from '~/lib/app_update.svelte'
   import { registerUnsavedWork } from '~/lib/reload_guard'
+  import type { MusicSearchResult } from '../../src/application/ports/search.port.js'
   import { type ListenLaterItem, type MusicItem, musicItemName } from '../../src/domain/music_item'
   import { library } from '~/lib/listen_later.svelte'
   import LibraryLayout from '../layouts/libraryLayout.svelte'
@@ -75,6 +76,17 @@
 
   let searchAbortController: AbortController | null = null
 
+  function firstReleasePerGroup(releases: MusicSearchResult[]) {
+    const seen = new Set<string>()
+    return releases.filter(({ releaseGroupId }) => {
+      const id = releaseGroupId?.trim()
+      if (!id) return true
+      if (seen.has(id)) return false
+      seen.add(id)
+      return true
+    })
+  }
+
   async function handleSearch() {
     searchAbortController?.abort()
     const controller = new AbortController()
@@ -101,7 +113,8 @@
       if (!response.ok) throw new Error('Search failed')
       const data = await response.json()
       if (controller.signal.aborted || searchAbortController !== controller) return
-      serializedItems = data.serializedItems
+      serializedItems =
+        searchType === 'album' ? firstReleasePerGroup(data.serializedItems) : data.serializedItems
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
       console.error('Error fetching data from music provider:', error)
@@ -318,7 +331,7 @@
             </ul>
           {:else if serializedItems && serializedItems.length > 0}
             <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-              {searchType === 'track' ? 'Tracks' : 'Albums'}
+              {searchType === 'track' ? 'Tracks' : `${serializedItems.length} ${serializedItems.length === 1 ? 'album' : 'albums'}`}
             </div>
             <ul
               id="search-results-list"

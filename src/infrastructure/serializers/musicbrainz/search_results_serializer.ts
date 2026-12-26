@@ -1,10 +1,5 @@
-import {
-  type IRecordingList,
-  type IRecordingMatch,
-  type IReleaseList,
-  type IReleaseMatch,
-} from 'musicbrainz-api'
-import { type MusicItem } from '../../../domain/music_item.js'
+import { type IRecordingList, type IReleaseList, type IReleaseMatch } from 'musicbrainz-api'
+import type { MusicSearchResult } from '#application/ports/search.port.js'
 import { coverArtUrlForRelease } from './cover_art_url.js'
 import { serializeRecordingAsTrackMusicItem } from './track_music_item_serializer.js'
 import { serializeReleaseAsAlbumMusicItem } from './album_music_item_serializer.js'
@@ -42,17 +37,15 @@ function sortReleasesForCoverArt(releases: IReleaseMatch[]): IReleaseMatch[] {
 
 export function serializeMusicBrainzSearchResults(
   searchResults: IReleaseList | IRecordingList
-): MusicItem[] {
-  // @ts-expect-error musicbrainz-api doesn't allow union types
-  if (searchResults.releases) {
-    // @ts-expect-error musicbrainz-api doesn't allow union types
-    return searchResults.releases.map((release: IReleaseMatch) =>
-      serializeReleaseAsAlbumMusicItem(release, coverArtUrlForRelease(release))
-    )
+): MusicSearchResult[] {
+  if ('releases' in searchResults) {
+    return searchResults.releases.map((release) => ({
+      ...serializeReleaseAsAlbumMusicItem(release, coverArtUrlForRelease(release)),
+      releaseGroupId: release['release-group']?.id,
+    }))
   }
 
-  // @ts-expect-error musicbrainz-api doesn't allow union types
-  return searchResults.recordings.map((recording: IRecordingMatch) => {
+  return searchResults.recordings.map((recording) => {
     if (recording.releases && recording.releases.length > 0) {
       const sorted = sortReleasesForCoverArt(recording.releases as IReleaseMatch[])
       return serializeRecordingAsTrackMusicItem(recording, sorted[0])

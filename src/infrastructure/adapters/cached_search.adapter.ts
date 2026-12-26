@@ -1,5 +1,9 @@
-import { SearchPort, type SearchArtistFilter } from '#application/ports/search.port.js'
-import { MusicItem, type SearchType } from '#domain/music_item.js'
+import {
+  SearchPort,
+  type MusicSearchResult,
+  type SearchArtistFilter,
+} from '#application/ports/search.port.js'
+import type { SearchType } from '#domain/music_item.js'
 
 export interface CachedSearchOptions {
   /** How long a cached result stays servable, in milliseconds. */
@@ -11,15 +15,15 @@ export interface CachedSearchOptions {
 }
 
 interface CacheEntry {
-  items: MusicItem[]
+  items: MusicSearchResult[]
   storedAt: number
 }
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000
 const DEFAULT_MAX_ENTRIES = 500
 
-function copyMusicItems(items: MusicItem[]): MusicItem[] {
-  return items.map((item) => new MusicItem({ ...item, artists: [...item.artists] }))
+function copyMusicItems(items: MusicSearchResult[]): MusicSearchResult[] {
+  return items.map((item) => ({ ...item, artists: [...item.artists] }))
 }
 
 /**
@@ -52,7 +56,7 @@ export class CachedSearchAdapter extends SearchPort {
     query: string,
     type: SearchType,
     artist?: SearchArtistFilter
-  ): Promise<MusicItem[]> {
+  ): Promise<MusicSearchResult[]> {
     const key = JSON.stringify([type, query, artist ?? ''])
     const cached = this.#entries.get(key)
 

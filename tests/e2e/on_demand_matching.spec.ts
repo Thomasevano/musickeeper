@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { SPOTIFY_URL, seedListenLaterItems, listenLaterSeed } from './fixtures.js'
+import { SPOTIFY_URL, seedListenLaterItems, listenLaterSeed, savedItems } from './fixtures.js'
 
 const platformItem = {
   id: 'platform-draft',
@@ -105,6 +105,24 @@ test('an update reported by explicit matching keeps the draft and returns candid
   await expect(dialog.getByRole('button', { name: /Corrected title/ })).toBeVisible()
   await expect(banner).toBeVisible()
   await expect(title).toHaveValue('My unfinished edit')
+})
+
+test('explicit album matching still offers both editions in provider order', async ({ page }) => {
+  const editions = candidates.map((candidate) => ({
+    ...candidate,
+    itemType: 'album',
+    releaseGroupId: 'same-group',
+  }))
+  await page.route('**/library/listen-later?**', (route) =>
+    route.fulfill({ json: { serializedItems: editions } })
+  )
+  await paste(page)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Item Type:', { exact: true }).selectOption('album')
+  await dialog.getByRole('button', { name: 'Find MusicBrainz matches' }).click()
+  await expect(dialog.getByRole('button', { pressed: false })).toContainText(
+    editions.map((edition) => edition.title)
+  )
 })
 
 test('candidate selection previews corrections; only Apply changes the draft; association survives reload', async ({
@@ -455,23 +473,6 @@ test('editing into a different Duplicate requires a fresh warning without losing
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   expect(await savedItems(page)).toEqual(before)
 })
-
-async function savedItems(page: Page) {
-  return page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('listenLaterDB')
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
-    })
-    const items = await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
-      const request = db.transaction('listenLaterList').objectStore('listenLaterList').getAll()
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
-    })
-    db.close()
-    return items
-  })
-}
 
 for (const field of ['Title', 'Artist', 'Item Type:']) {
   test('pre-save identifying edit detaches applied association: ' + field, async ({ page }) => {

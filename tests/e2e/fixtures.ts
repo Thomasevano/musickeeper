@@ -94,6 +94,23 @@ export async function searchResultsRoute(
   )
 }
 
+export async function savedItems(page: Page) {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('listenLaterDB')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    const items = await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+      const request = db.transaction('listenLaterList').objectStore('listenLaterList').getAll()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    db.close()
+    return items
+  })
+}
+
 export async function seedListenLaterItems(page: Page, items: ListenLaterItemSeed[]) {
   // The evaluate body runs in the browser and cannot import the store, so the
   // schema is passed in: DB_CONFIG stays the single source of the name and
