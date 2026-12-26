@@ -11,9 +11,8 @@ export default class MusicBrainzProvider {
   constructor(protected app: ApplicationService) {}
 
   async boot() {
-    this.app.container.singleton(SearchPort, async () => {
-      const musicBrainzSearch = await this.app.container.make(MusicBrainzSearchAdapter)
-      return new CachedSearchAdapter(musicBrainzSearch)
+    this.app.container.singleton(SearchPort, () => {
+      return new CachedSearchAdapter(new MusicBrainzSearchAdapter('interactive'))
     })
 
     this.app.container.singleton(MusicBrainzExternalLinksPort, () => {

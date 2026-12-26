@@ -1,6 +1,8 @@
 import app from '@adonisjs/core/services/app'
 import { SearchPort } from '#application/ports/search.port.js'
 import { test } from '@japa/runner'
+import { mock } from 'node:test'
+import { musicbrainzApi } from '#infrastructure/adapters/musicbrainz/musicbrainz_client.js'
 import { MusicItem, SearchType } from '#domain/music_item.js'
 import { GetExternalLinksUseCase } from '#application/use-cases/get_external_links.use_case.js'
 import { MusicBrainzExternalLinksPort } from '#application/ports/musicbrainz_external_links.port.js'
@@ -75,13 +77,13 @@ test.group('Listen later search', () => {
     client,
     assert,
   }) => {
-    const requests: Array<[string, string | null]> = []
+    const requests: Array<[string, string | null, string | null]> = []
     const originalFetch = globalThis.fetch
     globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input.toString())
       if (url.hostname !== 'musicbrainz.org') return originalFetch(input, init)
 
-      requests.push([url.pathname, url.searchParams.get('query')])
+      requests.push([url.pathname, url.searchParams.get('query'), url.searchParams.get('limit')])
       return Response.json(
         url.pathname === '/ws/2/release/' ? { releases: [] } : { recordings: [] }
       )
@@ -93,36 +95,144 @@ test.group('Listen later search', () => {
     twoCredits.append('artists[]', ' The Creator ')
     const commaName = new URLSearchParams({ 'q': title, 'artists[]': 'Tyler, The Creator' })
     const scalar = new URLSearchParams({ q: title, artist: 'Tyler, The Creator' })
-    const album = new URLSearchParams({
+    const albumArtistOnly = new URLSearchParams({
       'type': 'album',
       'artists[]': String.raw`A "quoted" \ name`,
     })
 
     try {
-      for (const query of [twoCredits, commaName, scalar, album, twoCredits]) {
+      for (const query of [twoCredits, commaName, scalar, albumArtistOnly, twoCredits]) {
         const response = await client.get(`/library/listen-later?${query}`)
         response.assertStatus(200)
         response.assertBodyContains({ serializedItems: [] })
       }
 
+      const trackBaselines = [
+        String.raw`recording:"A \"quoted\" song" AND artistname:"Tyler" AND artistname:"The Creator"`,
+        String.raw`recording:"A \"quoted\" song" AND artistname:"Tyler, The Creator"`,
+        String.raw`recording:"A \"quoted\" song" AND artist:"Tyler, The Creator"`,
+      ]
       assert.deepEqual(requests, [
-        [
+        ...trackBaselines.map((baseline) => [
           '/ws/2/recording/',
-          String.raw`recording:"A \"quoted\" song" AND artistname:"Tyler" AND artistname:"The Creator"`,
-        ],
-        [
-          '/ws/2/recording/',
-          String.raw`recording:"A \"quoted\" song" AND artistname:"Tyler, The Creator"`,
-        ],
-        [
-          '/ws/2/recording/',
-          String.raw`recording:"A \"quoted\" song" AND artist:"Tyler, The Creator"`,
-        ],
-        ['/ws/2/release/', String.raw`artistname:"A \"quoted\" \\ name"`],
+          `(${baseline}) OR (${baseline} AND isrc:[* TO *])^4`,
+          '10',
+        ]),
+        ['/ws/2/release/', String.raw`artistname:"A \"quoted\" \\ name"`, '10'],
       ])
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  test('ranks the studio track without hiding other MusicBrainz recordings', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const artist = 'The Chemical Brothers'
+    const asMbid = (id: number) => `1f3aafe7-8ba2-4cf5-88ec-${String(id).padStart(12, '0')}`
+    const release = (
+      id: number,
+      title: string,
+      type: string,
+      date: string,
+      secondaryTypes: string[] = []
+    ) => ({
+      'id': asMbid(id),
+      title,
+      date,
+      'status': 'Official',
+      'release-group': {
+        'id': asMbid(id + 100),
+        'title': title,
+        'primary-type': type,
+        'secondary-types': secondaryTypes,
+      },
+    })
+    const base = {
+      'title': 'Go',
+      'score': 95,
+      'artist-credit': [{ name: artist, artist: { name: artist, id: asMbid(100) } }],
+    }
+    const excerpt = {
+      ...base,
+      'id': asMbid(1),
+      'score': 100,
+      'length': 84000,
+      'disambiguation': 'DJ mix excerpt',
+      'first-release-date': '2015-06-01',
+      'releases': [
+        release(11, 'Dance Session 2015', 'Album', '2015-06-01', ['Compilation', 'DJ-mix']),
+        release(12, 'Go', 'Single', '2016-02-01'),
+      ],
+    }
+    const studio = {
+      ...base,
+      'id': asMbid(2),
+      'length': 260000,
+      'isrcs': ['GBUM71501691'],
+      'first-release-date': '2015-05-04',
+      'releases': [
+        release(13, 'Born in the Echoes', 'Album', '2015-07-17'),
+        release(14, 'Go', 'Single', '2015-05-04'),
+      ],
+    }
+    const firstTie = { ...base, id: asMbid(4) }
+    const secondTie = { ...base, id: asMbid(3) }
+    const candidates = [excerpt, studio, firstTie, secondTie]
+    const cakeMix = {
+      ...excerpt,
+      id: asMbid(5),
+      title: 'Go (Cake Mix)',
+      disambiguation: 'Cake Mix',
+      releases: [release(15, 'Go Remixes', 'EP', '2015-06-01')],
+    }
+    const albumTrack = {
+      ...studio,
+      'id': asMbid(6),
+      'title': 'I’ll See You There',
+      'isrcs': [],
+      'releases': studio.releases.slice(0, 1),
+      'first-release-date': '2015-07-17',
+    }
+
+    const upstream = mock.method(
+      musicbrainzApi,
+      'search',
+      async (entity: string, { query, limit }: { query: string; limit: number }) => {
+        assert.equal(entity, 'recording')
+        assert.equal(limit, 10)
+        const recordings = query.includes(cakeMix.title)
+          ? [studio, cakeMix]
+          : query.includes(albumTrack.title)
+            ? [albumTrack]
+            : query.includes('isrc:')
+              ? [...candidates, studio]
+              : candidates
+        return { count: recordings.length, offset: 0, recordings }
+      }
+    )
+    cleanup(() => upstream.mock.restore())
+
+    async function search(query: Record<string, string>) {
+      const response = await client.get(`/library/listen-later?${new URLSearchParams(query)}`)
+      response.assertStatus(200)
+      const items: Array<{ id: string }> = response.body().serializedItems
+      return items.map(({ id }) => id)
+    }
+
+    const upstreamIds = candidates.map(({ id }) => id)
+    assert.deepEqual(await search({ q: 'Go' }), upstreamIds)
+    assert.deepEqual(await search({ artist }), upstreamIds)
+
+    for (const field of ['artist', 'artists[]']) {
+      const ids = await search({ q: 'Go', [field]: artist })
+      assert.deepEqual(ids, [studio.id, firstTie.id, secondTie.id, excerpt.id])
+    }
+
+    assert.deepEqual(await search({ q: cakeMix.title, artist }), [cakeMix.id, studio.id])
+    assert.deepEqual(await search({ q: albumTrack.title, artist }), [albumTrack.id])
   })
 
   for (const field of ['q', 'artist', 'artists[]'] as const) {

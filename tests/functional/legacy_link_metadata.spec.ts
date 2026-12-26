@@ -42,11 +42,21 @@ function spotifyMetadata(url: URL, title: string, thumbnail?: string) {
 test.group('Legacy link metadata', () => {
   test('returns the first automatic MusicBrainz match with the pasted album and artwork', async ({
     client,
+    assert,
     cleanup,
   }) => {
-    const search = mock.method(musicbrainzApi, 'search', async () => ({
-      recordings: [recording, { ...recording, id: 'next', title: 'Platform Track' }],
-    }))
+    const search = mock.method(
+      musicbrainzApi,
+      'search',
+      async (entity: string, options: { query: string; limit: number }) => {
+        assert.equal(entity, 'recording')
+        assert.deepEqual(options, {
+          query: 'recording:"Platform Track" AND artist:"Artist"',
+          limit: 10,
+        })
+        return { recordings: [recording, { ...recording, id: 'next', title: 'Platform Track' }] }
+      }
+    )
     cleanup(() => search.mock.restore())
     cleanup(
       fakePlatformFetch((url) => spotifyMetadata(url, 'Platform Track (feat. Guest)', thumbnailUrl))
