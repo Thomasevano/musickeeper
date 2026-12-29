@@ -1,9 +1,5 @@
 type QualifyingAction =
-  | 'item_saved'
-  | 'item_removed'
-  | 'marked_listened'
-  | 'marked_unlistened'
-  | 'open_external_link'
+  'item_saved' | 'item_removed' | 'marked_listened' | 'marked_unlistened' | 'open_external_link'
 
 type ActivityEvent = [event: string, options: { props: { action: QualifyingAction } }]
 
