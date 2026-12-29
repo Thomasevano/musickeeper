@@ -72,6 +72,10 @@
   const isAboveThreshold = $derived(
     searchTerm.trim().length >= minLiveSearchLength || artistName.trim().length >= minLiveSearchLength
   )
+  const showSearchSkeleton = $derived(
+    list.ready &&
+      (isSearching || (isAboveThreshold && !serializedItems.length && !hasSearchTerm && !hasArtist))
+  )
 
   let searchAbortController: AbortController | null = null
 
@@ -255,8 +259,8 @@
             disabled={searchDisabled}
             readonly={searchReadOnly}
             role="combobox"
-            aria-expanded={list.ready && !!(hasSearchTerm || hasArtist) && serializedItems.length > 0}
-            aria-controls="search-results-list"
+            aria-expanded={!!resultsListEl}
+            aria-controls={resultsListEl?.id}
             aria-autocomplete="list"
             aria-describedby="search-hint"
             onkeydown={handleInputKeydown}
@@ -297,6 +301,7 @@
         </p>
       </div>
 
+      <p role="status" class="sr-only">{showSearchSkeleton ? 'Searching for music…' : ''}</p>
       {#if list.ready && (isAboveThreshold || isSearching)}
         <!-- Named so the a11y suite can park `scrollable-region-focusable` on
              this node alone: its options leave the tab order by design, which
@@ -305,17 +310,13 @@
           id="search-results-scroll"
           class="max-h-[300px] overflow-y-auto overflow-x-hidden scroll-py-1"
         >
-          {#if isSearching || (isAboveThreshold && !serializedItems.length && !hasSearchTerm && !hasArtist)}
-            <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-              {searchType === 'track' ? 'Tracks' : 'Albums'}
-            </div>
-            <ul
-              role="listbox"
-              aria-label={searchType === 'track' ? 'Tracks' : 'Albums'}
-              aria-busy="true"
-            >
+          {#if showSearchSkeleton}
+            <div aria-hidden="true">
+              <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+                {searchType === 'track' ? 'Tracks' : 'Albums'}
+              </div>
               <TrackItem loading={true} type={searchType} />
-            </ul>
+            </div>
           {:else if serializedItems && serializedItems.length > 0}
             <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
               {searchType === 'track' ? 'Tracks' : 'Albums'}

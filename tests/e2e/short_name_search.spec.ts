@@ -95,6 +95,8 @@ test('dropping below the minimum cancels a pending search and leaves no stale re
   await input.fill('Go')
   await page.clock.runFor(300)
   await requested
+  const results = page.locator('#search-results-scroll')
+  await expect(results).toBeVisible()
   const cancelled = page.waitForEvent('requestfailed', {
     predicate: (request) => new URL(request.url()).searchParams.get('q') === 'Go',
   })
@@ -103,6 +105,7 @@ test('dropping below the minimum cancels a pending search and leaves no stale re
   await cancelled
   release()
   await handled
+  await expect(results).not.toBeVisible()
   await expect(page.getByRole('listbox')).not.toBeVisible()
 })
 

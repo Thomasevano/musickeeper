@@ -30,15 +30,10 @@
   }
 </script>
 
-<!--
-  `role="listbox"` may only own `option` children, so the Skeleton wrapper - two
-  generic divs deep - can never be in the tree at the same time as a real row.
-  While loading the list holds only placeholders, and those are `aria-hidden`.
--->
 {#if loading}
   <Skeleton name="track-item" {loading}>
     {#snippet fixture()}
-      <li class="flex items-center p-2 rounded-sm gap-2" aria-hidden="true">
+      <div class="flex items-center p-2 rounded-sm gap-2">
         <CoverArt src="" alt="Cover" size="md" />
         <div class="flex items-center gap-4">
           <div class="flex flex-col justify-between text-left">
@@ -49,10 +44,10 @@
           </div>
         </div>
         <div class="ml-auto"><Plus class="size-4" /></div>
-      </li>
+      </div>
     {/snippet}
     {#snippet fallback()}
-      <li class="flex p-2 rounded-sm gap-2" aria-hidden="true">
+      <div class="flex p-2 rounded-sm gap-2">
         <div class="h-32 w-32 shrink-0 rounded-md bg-muted animate-pulse"></div>
         <div class="flex gap-4">
           <div class="flex flex-col justify-between space-y-4 space-x-2">
@@ -64,7 +59,7 @@
             <div class="h-4 w-[240px] rounded bg-muted animate-pulse"></div>
           </div>
         </div>
-      </li>
+      </div>
     {/snippet}
   </Skeleton>
 {:else if item}
