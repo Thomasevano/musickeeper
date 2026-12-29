@@ -1562,33 +1562,23 @@ test.describe('cover art', () => {
     // The loading row used to render CoverArt with an empty src, which resolves
     // straight to the "Album Artwork Not Available" placeholder — a finished
     // looking image next to pulsing text bars.
-    let releaseSearch = () => {}
-    const searchHeld = new Promise<void>((resolve) => {
-      releaseSearch = resolve
-    })
-
-    await page.route('**/library/listen-later*', async (route) => {
-      const url = new URL(route.request().url())
-      if (!url.searchParams.has('type')) {
-        await route.continue()
-        return
-      }
-      await searchHeld
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ serializedItems: [] }),
-      })
-    })
-
+    const answerSearch = await heldRoute(
+      page,
+      (url) => url.pathname === '/library/listen-later' && url.searchParams.has('type')
+    )
     await page.goto('/library/listen-later')
+    const requested = page.waitForRequest('**/library/listen-later?**')
     await page.getByLabel('Song or album title', { exact: true }).fill('Held search')
+    await requested
 
-    const loadingRow = page.locator('ul[role="listbox"] li')
-    await expect(loadingRow).toBeVisible()
-    await expect(loadingRow.locator('img')).toHaveCount(0)
-    await expect(loadingRow.locator('div.animate-pulse.h-32.w-32')).toBeVisible()
+    const results = page.locator('#search-results-scroll')
+    await expect(results.locator('div.animate-pulse.h-32.w-32')).toBeVisible()
+    await expect(results.locator('img')).toHaveCount(0)
 
-    releaseSearch()
+    answerSearch({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ serializedItems: [] }),
+    })
   })
 })
