@@ -73,12 +73,17 @@ test('a superseded search cannot announce a late failure over a newer result', a
   await page.goto('/library/listen-later')
   const title = page.getByLabel('Song or album title', { exact: true })
   const status = page.locator('#search-announcement')
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'))
   const started = page.waitForRequest(searchRoute)
   await title.fill('Old')
+  await page.clock.runFor(300)
   const old = await started
   const cancelled = page.waitForEvent('requestfailed', (request) => request === old)
   await title.fill('New')
   await cancelled
+  await expect(status).toHaveText('Searching for music…')
+  await page.clock.runFor(300)
   await expect(status).toHaveText('1 result found.')
   release()
   await handled

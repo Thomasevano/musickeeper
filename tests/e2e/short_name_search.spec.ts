@@ -19,7 +19,7 @@ for (const { field, value, parameter } of [
   { field: 'Song or album title', value: 'Go', parameter: 'q' },
   { field: 'Artist name', value: 'U2', parameter: 'artist' },
 ]) {
-  test(`live search accepts ${value} after the debounce, but not one character`, async ({
+  test(`live search ignores one character and debounces ${value} even after undoing an edit`, async ({
     page,
   }) => {
     const queries: URLSearchParams[] = []
@@ -28,6 +28,7 @@ for (const { field, value, parameter } of [
       return route.fulfill({ json: { serializedItems: [candidate] } })
     })
     const input = page.getByLabel(field, { exact: true })
+    const option = page.getByRole('listbox').getByRole('option')
     await input.fill(value.slice(0, 1))
     await page.clock.runFor(500)
     expect(queries).toHaveLength(0)
@@ -36,9 +37,18 @@ for (const { field, value, parameter } of [
     await page.clock.runFor(299)
     expect(queries).toHaveLength(0)
     await page.clock.runFor(1)
-    await expect(page.getByRole('listbox').getByRole('option')).toContainText('Go')
+    await expect(option).toContainText('Go')
     expect(queries).toHaveLength(1)
     expect(queries[0].get(parameter)).toBe(value)
+
+    await input.fill(`${value}r`)
+    await page.clock.runFor(100)
+    await input.fill(value)
+    await page.clock.runFor(299)
+    expect(queries).toHaveLength(1)
+    await page.clock.runFor(1)
+    await expect(option).toContainText('Go')
+    expect(queries).toHaveLength(2)
   })
 }
 
@@ -103,9 +113,9 @@ test('dropping below the minimum cancels a pending search and leaves no stale re
     predicate: (request) => new URL(request.url()).searchParams.get('q') === 'Go',
   })
   await input.fill('G')
+  await cancelled
   await expect(status).toHaveText('')
   await page.clock.runFor(300)
-  await cancelled
   release()
   await handled
   await expect(status).toHaveText('')

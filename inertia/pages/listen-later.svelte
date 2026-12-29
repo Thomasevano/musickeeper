@@ -143,7 +143,7 @@
     // Cancel on the keystroke, not after the next query's debounce.
     search = { status: 'searching' }
     focusedResultIndex = -1
-    if (debouncedSearch.current !== searchTerm || debouncedArtist.current !== artistName) return
+    if (debouncedSearch.pending || debouncedArtist.pending) return
 
     const params = new URLSearchParams({ type: searchType })
     if (query) params.set('q', query)
