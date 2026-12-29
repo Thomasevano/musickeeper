@@ -153,9 +153,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto('/library/listen-later')
       await page.getByLabel('Artist name', { exact: true }).fill('Rick Astley')
 
-      const searching = page.getByRole('status').filter({ hasText: 'Searching for music…' })
+      const status = page.locator('#search-announcement')
       const combobox = page.getByRole('combobox', { name: 'Song or album title' })
-      await expect(searching).toHaveCount(1)
+      await expect(status).toHaveRole('status')
+      await expect(status).toHaveText('Searching for music…')
       await expect(combobox).toHaveAttribute('aria-expanded', 'false')
       await expect(page.getByRole('listbox')).toHaveCount(0)
       await expectAccessible(page, `search skeletons (${colorScheme})`)
@@ -168,7 +169,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await expect(resultOptions(page)).toHaveCount(1)
       await expect(combobox).toHaveAttribute('aria-expanded', 'true')
-      await expect(searching).toHaveCount(0)
+      await expect(status).toHaveText('1 result found.')
+      await expect(page.getByLabel('Artist name', { exact: true })).toBeFocused()
       await expectAccessible(page, `search results (${colorScheme})`)
     })
 
