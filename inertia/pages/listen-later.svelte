@@ -19,15 +19,18 @@
   import { library } from '~/lib/listen_later.svelte'
   import LibraryLayout from '../layouts/libraryLayout.svelte'
 
-  let {
-    serializedItems = [],
-    title,
-  }: { serializedItems?: MusicItem[]; title: string } = $props()
+  let { title }: { title: string } = $props()
   let searchTerm = $state('')
   let artistName = $state('')
   let searchType = $state('track')
   const list = createListManager()
-  let isSearching = $state(false)
+  type SearchState =
+    | { status: 'idle' }
+    | { status: 'searching' }
+    | { status: 'failed' }
+    | { status: 'success'; items: MusicItem[] }
+
+  let search = $state.raw<SearchState>({ status: 'idle' })
   let isOffline = $state(typeof navigator !== 'undefined' ? !navigator.onLine : false)
   const searchReadOnly = $derived(library.access === 'outdated')
   const searchDisabled = $derived(!searchReadOnly && (isOffline || !list.ready))
@@ -67,52 +70,28 @@
   ].join(' ')
 
   const minLiveSearchLength = 2
-  const hasSearchTerm = $derived(debouncedSearch.current.trim().length >= minLiveSearchLength)
-  const hasArtist = $derived(debouncedArtist.current.trim().length >= minLiveSearchLength)
-  const isAboveThreshold = $derived(
-    searchTerm.trim().length >= minLiveSearchLength || artistName.trim().length >= minLiveSearchLength
-  )
-  const showSearchSkeleton = $derived(
-    list.ready &&
-      (isSearching || (isAboveThreshold && !serializedItems.length && !hasSearchTerm && !hasArtist))
-  )
+  const searchAnnouncement = $derived.by(() => {
+    if (search.status === 'idle') return ''
+    if (search.status === 'searching') return 'Searching for music…'
+    if (search.status === 'failed') return 'Search failed. Try again.'
+    const count = search.items.length
+    if (!count) return 'No results found.'
+    return count === 1 ? '1 result found.' : `${count} results found.`
+  })
 
-  let searchAbortController: AbortController | null = null
-
-  async function handleSearch() {
-    searchAbortController?.abort()
-    const controller = new AbortController()
-    searchAbortController = controller
-    isSearching = true
-    focusedResultIndex = -1
+  async function handleSearch(params: URLSearchParams, signal: AbortSignal) {
     try {
-      const params = new URLSearchParams({
-        type: searchType,
-      })
-
-      if (debouncedSearch.current.trim()) {
-        params.set('q', debouncedSearch.current.trim())
-      }
-
-      if (debouncedArtist.current.trim()) {
-        params.set('artist', debouncedArtist.current.trim())
-      }
-
-      const response = await appFetch(`/library/listen-later?${params.toString()}`, {
-        signal: controller.signal,
+      const response = await appFetch(`/library/listen-later?${params}`, {
+        signal,
         headers: { Accept: 'application/json' },
       })
       if (!response.ok) throw new Error('Search failed')
-      const data = await response.json()
-      if (controller.signal.aborted || searchAbortController !== controller) return
-      serializedItems = data.serializedItems
+      const { serializedItems } = await response.json()
+      if (!signal.aborted) search = { status: 'success', items: serializedItems }
     } catch (error) {
-      if ((error as Error).name === 'AbortError') return
+      if (signal.aborted) return
+      search = { status: 'failed' }
       console.error('Error fetching data from music provider:', error)
-    } finally {
-      if (!controller.signal.aborted) {
-        isSearching = false
-      }
     }
   }
 
@@ -154,15 +133,24 @@
   }
 
   $effect(() => {
-    if (list.ready && (hasSearchTerm || hasArtist)) {
-      handleSearch()
-    } else {
-      searchAbortController?.abort()
-      searchAbortController = null
-      isSearching = false
-      serializedItems = []
+    const query = searchTerm.trim()
+    const artist = artistName.trim()
+    if (!list.ready || (query.length < minLiveSearchLength && artist.length < minLiveSearchLength)) {
+      search = { status: 'idle' }
+      return
     }
-    return () => searchAbortController?.abort()
+
+    // Cancel on the keystroke, not after the next query's debounce.
+    search = { status: 'searching' }
+    focusedResultIndex = -1
+    if (debouncedSearch.current !== searchTerm || debouncedArtist.current !== artistName) return
+
+    const params = new URLSearchParams({ type: searchType })
+    if (query) params.set('q', query)
+    if (artist) params.set('artist', artist)
+    const controller = new AbortController()
+    void handleSearch(params, controller.signal)
+    return () => controller.abort()
   })
 
   $effect(() => {
@@ -301,8 +289,8 @@
         </p>
       </div>
 
-      <p role="status" class="sr-only">{showSearchSkeleton ? 'Searching for music…' : ''}</p>
-      {#if list.ready && (isAboveThreshold || isSearching)}
+      <p id="search-announcement" role="status" class="sr-only">{searchAnnouncement}</p>
+      {#if search.status !== 'idle'}
         <!-- Named so the a11y suite can park `scrollable-region-focusable` on
              this node alone: its options leave the tab order by design, which
              is not true of any other scroll region in the app. -->
@@ -310,14 +298,14 @@
           id="search-results-scroll"
           class="max-h-[300px] overflow-y-auto overflow-x-hidden scroll-py-1"
         >
-          {#if showSearchSkeleton}
+          {#if search.status === 'searching'}
             <div aria-hidden="true">
               <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
                 {searchType === 'track' ? 'Tracks' : 'Albums'}
               </div>
               <TrackItem loading={true} type={searchType} />
             </div>
-          {:else if serializedItems && serializedItems.length > 0}
+          {:else if search.status === 'success' && search.items.length > 0}
             <div class="px-2 py-1.5 text-xs font-medium text-muted-foreground">
               {searchType === 'track' ? 'Tracks' : 'Albums'}
             </div>
@@ -328,7 +316,7 @@
               bind:this={resultsListEl}
               onkeydown={handleListKeydown}
             >
-              {#each serializedItems as item, i (item.id)}
+              {#each search.items as item, i (item.id)}
                 <TrackItem
                   {item}
                   type={searchType}
@@ -338,7 +326,7 @@
             </ul>
           {:else}
             <p class="text-muted-foreground py-6 text-center text-sm">
-              No results found for your search.
+              {search.status === 'failed' ? searchAnnouncement : 'No results found for your search.'}
             </p>
           {/if}
         </div>
